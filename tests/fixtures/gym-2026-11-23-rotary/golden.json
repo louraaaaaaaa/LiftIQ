@@ -1,0 +1,910 @@
+{
+ "rule": "the pull from rest never counts",
+ "source": "analyze_tilt_sets.py",
+ "sets": [
+  {
+   "file": "lat-pulldown_01_lourenco_set1.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "lourenco",
+   "entered": 8,
+   "total_excursions": 10,
+   "reps_excluding_from_rest": 9,
+   "note": "entered 8, found 9: a rep missed, or the pull from rest was counted",
+   "prototype_reps": [
+    {
+     "t_s": 16.1,
+     "rom_deg": 40.2,
+     "peak_speed_deg_s": 117.8,
+     "from_rest": true
+    },
+    {
+     "t_s": 18.94,
+     "rom_deg": 61.9,
+     "peak_speed_deg_s": 119.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 22.04,
+     "rom_deg": 41.8,
+     "peak_speed_deg_s": 121.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 25.26,
+     "rom_deg": 38.9,
+     "peak_speed_deg_s": 109.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 28.52,
+     "rom_deg": 40.3,
+     "peak_speed_deg_s": 99.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 31.86,
+     "rom_deg": 41.2,
+     "peak_speed_deg_s": 91.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 35.38,
+     "rom_deg": 39.5,
+     "peak_speed_deg_s": 83.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 38.94,
+     "rom_deg": 39.8,
+     "peak_speed_deg_s": 79.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 42.76,
+     "rom_deg": 39.9,
+     "peak_speed_deg_s": 80.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 46.8,
+     "rom_deg": 38.2,
+     "peak_speed_deg_s": 65.4,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_02_miguel_set1.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "miguel",
+   "entered": 10,
+   "total_excursions": 10,
+   "reps_excluding_from_rest": 9,
+   "note": "entered 10, found 9: probably the pull from rest was counted",
+   "prototype_reps": [
+    {
+     "t_s": 4.66,
+     "rom_deg": 37.8,
+     "peak_speed_deg_s": 56.2,
+     "from_rest": true
+    },
+    {
+     "t_s": 8.58,
+     "rom_deg": 35.4,
+     "peak_speed_deg_s": 47.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 12.92,
+     "rom_deg": 38.3,
+     "peak_speed_deg_s": 60.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 17.06,
+     "rom_deg": 35.6,
+     "peak_speed_deg_s": 45.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 21.1,
+     "rom_deg": 54.9,
+     "peak_speed_deg_s": 61.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 25.14,
+     "rom_deg": 37.8,
+     "peak_speed_deg_s": 55.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 29.06,
+     "rom_deg": 35.4,
+     "peak_speed_deg_s": 47.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 33.26,
+     "rom_deg": 36.6,
+     "peak_speed_deg_s": 127.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 37.06,
+     "rom_deg": 39.8,
+     "peak_speed_deg_s": 54.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 41.2,
+     "rom_deg": 35.3,
+     "peak_speed_deg_s": 37.4,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_03_lourenco_set2.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "lourenco",
+   "entered": 8,
+   "total_excursions": 9,
+   "reps_excluding_from_rest": 8,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 6.5,
+     "rom_deg": 33.6,
+     "peak_speed_deg_s": 71.3,
+     "from_rest": true
+    },
+    {
+     "t_s": 9.72,
+     "rom_deg": 57.5,
+     "peak_speed_deg_s": 71.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 13.04,
+     "rom_deg": 35.4,
+     "peak_speed_deg_s": 60.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 16.5,
+     "rom_deg": 34.0,
+     "peak_speed_deg_s": 61.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 20.24,
+     "rom_deg": 30.3,
+     "peak_speed_deg_s": 46.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 24.02,
+     "rom_deg": 28.3,
+     "peak_speed_deg_s": 38.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 28.34,
+     "rom_deg": 28.5,
+     "peak_speed_deg_s": 30.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 32.94,
+     "rom_deg": 26.7,
+     "peak_speed_deg_s": 33.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 38.36,
+     "rom_deg": 28.6,
+     "peak_speed_deg_s": 44.7,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_04_miguel_set2.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "miguel",
+   "entered": 10,
+   "total_excursions": 10,
+   "reps_excluding_from_rest": 9,
+   "note": "entered 10, found 9: probably the pull from rest was counted",
+   "prototype_reps": [
+    {
+     "t_s": 5.18,
+     "rom_deg": 36.9,
+     "peak_speed_deg_s": 87.2,
+     "from_rest": true
+    },
+    {
+     "t_s": 8.64,
+     "rom_deg": 38.9,
+     "peak_speed_deg_s": 77.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 12.2,
+     "rom_deg": 35.0,
+     "peak_speed_deg_s": 46.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 15.76,
+     "rom_deg": 37.0,
+     "peak_speed_deg_s": 48.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 19.28,
+     "rom_deg": 35.4,
+     "peak_speed_deg_s": 52.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 22.8,
+     "rom_deg": 54.3,
+     "peak_speed_deg_s": 56.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 26.2,
+     "rom_deg": 37.2,
+     "peak_speed_deg_s": 46.1,
+     "from_rest": false
+    },
+    {
+     "t_s": 29.84,
+     "rom_deg": 35.0,
+     "peak_speed_deg_s": 41.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 33.7,
+     "rom_deg": 34.4,
+     "peak_speed_deg_s": 35.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 38.12,
+     "rom_deg": 36.7,
+     "peak_speed_deg_s": 33.5,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_05_lourenco_set3.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "lourenco",
+   "entered": 6,
+   "total_excursions": 7,
+   "reps_excluding_from_rest": 6,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 17.78,
+     "rom_deg": 35.1,
+     "peak_speed_deg_s": 61.6,
+     "from_rest": true
+    },
+    {
+     "t_s": 21.46,
+     "rom_deg": 56.2,
+     "peak_speed_deg_s": 60.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 25.1,
+     "rom_deg": 34.1,
+     "peak_speed_deg_s": 55.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 28.94,
+     "rom_deg": 30.8,
+     "peak_speed_deg_s": 53.1,
+     "from_rest": false
+    },
+    {
+     "t_s": 33.08,
+     "rom_deg": 28.8,
+     "peak_speed_deg_s": 30.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 37.62,
+     "rom_deg": 26.6,
+     "peak_speed_deg_s": 36.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 43.0,
+     "rom_deg": 23.2,
+     "peak_speed_deg_s": 42.1,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_06_miguel_set3.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "miguel",
+   "entered": 8,
+   "total_excursions": 8,
+   "reps_excluding_from_rest": 7,
+   "note": "entered 8, found 7: probably the pull from rest was counted",
+   "prototype_reps": [
+    {
+     "t_s": 4.74,
+     "rom_deg": 36.6,
+     "peak_speed_deg_s": 63.4,
+     "from_rest": true
+    },
+    {
+     "t_s": 8.3,
+     "rom_deg": 32.1,
+     "peak_speed_deg_s": 51.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 12.0,
+     "rom_deg": 56.2,
+     "peak_speed_deg_s": 68.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 15.6,
+     "rom_deg": 34.1,
+     "peak_speed_deg_s": 41.1,
+     "from_rest": false
+    },
+    {
+     "t_s": 19.08,
+     "rom_deg": 32.0,
+     "peak_speed_deg_s": 35.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 23.44,
+     "rom_deg": 30.6,
+     "peak_speed_deg_s": 31.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 27.74,
+     "rom_deg": 31.0,
+     "peak_speed_deg_s": 28.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 33.22,
+     "rom_deg": 34.5,
+     "peak_speed_deg_s": 42.1,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_07_lourenco_set4.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "lourenco",
+   "entered": 9,
+   "total_excursions": 10,
+   "reps_excluding_from_rest": 9,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 29.68,
+     "rom_deg": 35.3,
+     "peak_speed_deg_s": 78.1,
+     "from_rest": true
+    },
+    {
+     "t_s": 33.36,
+     "rom_deg": 39.3,
+     "peak_speed_deg_s": 98.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 36.98,
+     "rom_deg": 61.2,
+     "peak_speed_deg_s": 92.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 40.62,
+     "rom_deg": 37.4,
+     "peak_speed_deg_s": 78.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 44.28,
+     "rom_deg": 35.3,
+     "peak_speed_deg_s": 67.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 48.46,
+     "rom_deg": 30.4,
+     "peak_speed_deg_s": 38.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 52.6,
+     "rom_deg": 27.5,
+     "peak_speed_deg_s": 34.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 56.9,
+     "rom_deg": 26.4,
+     "peak_speed_deg_s": 37.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 62.1,
+     "rom_deg": 27.5,
+     "peak_speed_deg_s": 35.1,
+     "from_rest": false
+    },
+    {
+     "t_s": 67.68,
+     "rom_deg": 28.2,
+     "peak_speed_deg_s": 45.1,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "lat-pulldown_08_miguel_set4.csv",
+   "exercise": "Lat pulldown",
+   "athlete": "miguel",
+   "entered": 7,
+   "total_excursions": 8,
+   "reps_excluding_from_rest": 7,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 6.92,
+     "rom_deg": 54.6,
+     "peak_speed_deg_s": 69.6,
+     "from_rest": true
+    },
+    {
+     "t_s": 10.7,
+     "rom_deg": 35.5,
+     "peak_speed_deg_s": 53.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 14.26,
+     "rom_deg": 34.3,
+     "peak_speed_deg_s": 52.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 17.92,
+     "rom_deg": 33.6,
+     "peak_speed_deg_s": 43.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 21.66,
+     "rom_deg": 32.9,
+     "peak_speed_deg_s": 38.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 25.52,
+     "rom_deg": 36.4,
+     "peak_speed_deg_s": 36.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 29.4,
+     "rom_deg": 32.4,
+     "peak_speed_deg_s": 34.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 34.72,
+     "rom_deg": 32.7,
+     "peak_speed_deg_s": 25.5,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_01_lourenco_set1.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "lourenco",
+   "entered": 8,
+   "total_excursions": 8,
+   "reps_excluding_from_rest": 8,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 38.58,
+     "rom_deg": 32.7,
+     "peak_speed_deg_s": 70.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 41.46,
+     "rom_deg": 22.9,
+     "peak_speed_deg_s": 59.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 44.42,
+     "rom_deg": 20.6,
+     "peak_speed_deg_s": 44.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 47.6,
+     "rom_deg": 20.5,
+     "peak_speed_deg_s": 44.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 50.84,
+     "rom_deg": 17.2,
+     "peak_speed_deg_s": 33.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 54.18,
+     "rom_deg": 15.2,
+     "peak_speed_deg_s": 27.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 57.52,
+     "rom_deg": 13.9,
+     "peak_speed_deg_s": 23.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 61.08,
+     "rom_deg": 14.2,
+     "peak_speed_deg_s": 34.1,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_02_miguel_set1.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "miguel",
+   "entered": 10,
+   "total_excursions": 10,
+   "reps_excluding_from_rest": 10,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 57.24,
+     "rom_deg": 37.1,
+     "peak_speed_deg_s": 99.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 59.94,
+     "rom_deg": 27.5,
+     "peak_speed_deg_s": 85.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 62.76,
+     "rom_deg": 24.9,
+     "peak_speed_deg_s": 74.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 65.5,
+     "rom_deg": 24.4,
+     "peak_speed_deg_s": 62.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 68.4,
+     "rom_deg": 26.8,
+     "peak_speed_deg_s": 66.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 71.16,
+     "rom_deg": 24.8,
+     "peak_speed_deg_s": 60.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 73.92,
+     "rom_deg": 24.5,
+     "peak_speed_deg_s": 60.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 76.6,
+     "rom_deg": 21.2,
+     "peak_speed_deg_s": 42.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 79.28,
+     "rom_deg": 20.4,
+     "peak_speed_deg_s": 43.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 82.02,
+     "rom_deg": 22.0,
+     "peak_speed_deg_s": 50.1,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_03_lourenco_set2.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "lourenco",
+   "entered": 9,
+   "total_excursions": 9,
+   "reps_excluding_from_rest": 9,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 50.4,
+     "rom_deg": 31.1,
+     "peak_speed_deg_s": 55.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 53.44,
+     "rom_deg": 21.4,
+     "peak_speed_deg_s": 45.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 56.68,
+     "rom_deg": 20.2,
+     "peak_speed_deg_s": 37.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 60.08,
+     "rom_deg": 17.9,
+     "peak_speed_deg_s": 30.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 63.7,
+     "rom_deg": 15.5,
+     "peak_speed_deg_s": 28.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 67.32,
+     "rom_deg": 11.7,
+     "peak_speed_deg_s": 22.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 71.48,
+     "rom_deg": 16.1,
+     "peak_speed_deg_s": 22.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 75.74,
+     "rom_deg": 14.6,
+     "peak_speed_deg_s": 18.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 80.78,
+     "rom_deg": 13.4,
+     "peak_speed_deg_s": 43.4,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_04_miguel_set2.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "miguel",
+   "entered": 8,
+   "total_excursions": 9,
+   "reps_excluding_from_rest": 8,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 14.92,
+     "rom_deg": 33.7,
+     "peak_speed_deg_s": 73.6,
+     "from_rest": true
+    },
+    {
+     "t_s": 17.08,
+     "rom_deg": 26.4,
+     "peak_speed_deg_s": 70.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 19.4,
+     "rom_deg": 26.5,
+     "peak_speed_deg_s": 61.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 21.72,
+     "rom_deg": 24.2,
+     "peak_speed_deg_s": 51.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 24.04,
+     "rom_deg": 23.3,
+     "peak_speed_deg_s": 44.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 26.52,
+     "rom_deg": 20.4,
+     "peak_speed_deg_s": 34.2,
+     "from_rest": false
+    },
+    {
+     "t_s": 29.04,
+     "rom_deg": 16.8,
+     "peak_speed_deg_s": 40.0,
+     "from_rest": false
+    },
+    {
+     "t_s": 31.86,
+     "rom_deg": 19.9,
+     "peak_speed_deg_s": 28.9,
+     "from_rest": false
+    },
+    {
+     "t_s": 35.74,
+     "rom_deg": 17.7,
+     "peak_speed_deg_s": 22.6,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_05_lourenco_set3.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "lourenco",
+   "entered": 8,
+   "total_excursions": 8,
+   "reps_excluding_from_rest": 8,
+   "note": "",
+   "prototype_reps": [
+    {
+     "t_s": 56.8,
+     "rom_deg": 28.2,
+     "peak_speed_deg_s": 47.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 59.92,
+     "rom_deg": 19.6,
+     "peak_speed_deg_s": 34.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 63.18,
+     "rom_deg": 17.8,
+     "peak_speed_deg_s": 30.5,
+     "from_rest": false
+    },
+    {
+     "t_s": 66.76,
+     "rom_deg": 16.1,
+     "peak_speed_deg_s": 29.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 70.58,
+     "rom_deg": 12.0,
+     "peak_speed_deg_s": 25.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 74.98,
+     "rom_deg": 15.7,
+     "peak_speed_deg_s": 26.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 79.68,
+     "rom_deg": 16.2,
+     "peak_speed_deg_s": 23.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 85.3,
+     "rom_deg": 15.2,
+     "peak_speed_deg_s": 18.5,
+     "from_rest": false
+    }
+   ]
+  },
+  {
+   "file": "tbar-rows_06_miguel_set3.csv",
+   "exercise": "Tbar Rows",
+   "athlete": "miguel",
+   "entered": 8,
+   "total_excursions": 9,
+   "reps_excluding_from_rest": 9,
+   "note": "entered 8, found 9: a rep skipped or a partial rep not counted",
+   "prototype_reps": [
+    {
+     "t_s": 66.02,
+     "rom_deg": 32.3,
+     "peak_speed_deg_s": 76.3,
+     "from_rest": false
+    },
+    {
+     "t_s": 68.46,
+     "rom_deg": 26.8,
+     "peak_speed_deg_s": 64.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 71.28,
+     "rom_deg": 22.3,
+     "peak_speed_deg_s": 41.4,
+     "from_rest": false
+    },
+    {
+     "t_s": 73.96,
+     "rom_deg": 24.7,
+     "peak_speed_deg_s": 47.1,
+     "from_rest": false
+    },
+    {
+     "t_s": 76.64,
+     "rom_deg": 21.9,
+     "peak_speed_deg_s": 44.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 79.38,
+     "rom_deg": 19.9,
+     "peak_speed_deg_s": 39.8,
+     "from_rest": false
+    },
+    {
+     "t_s": 82.72,
+     "rom_deg": 21.1,
+     "peak_speed_deg_s": 37.7,
+     "from_rest": false
+    },
+    {
+     "t_s": 86.88,
+     "rom_deg": 19.6,
+     "peak_speed_deg_s": 34.6,
+     "from_rest": false
+    },
+    {
+     "t_s": 91.02,
+     "rom_deg": 17.9,
+     "peak_speed_deg_s": 29.4,
+     "from_rest": false
+    }
+   ]
+  }
+ ]
+}

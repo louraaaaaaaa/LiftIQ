@@ -13,7 +13,8 @@ Input: app live-set CSVs, either the old app-session format or the per-set `lift
 are ignored here: the analysis recomputes them from ax, ay, az).
 
 Method (accelerometer only, sensor upright so the z axis is vertical):
-  a = clip(az - g, +-12 m/s^2)       g = median of the first second (sensor still)
+  az = (ax, ay, az) projected on the gravity direction of the first second (sensor still, any tilt)
+  a = clip(az - g, +-12 m/s^2)       g = its median over that second
   v = leaky integral of a, tau = 4 s (no drift reset, so values are estimates)
   pulse = local maximum of v above 0.45 m/s, at least 1 s apart
   up-stroke length = integral of v while v > 0.1 m/s around the pulse
@@ -65,7 +66,12 @@ def load(path):
 
 
 def analyse(d):
-    t, az = d["t"], d["az"]
+    t = d["t"]
+    # Project onto the gravity direction of the first second, so a tilted mount (lat pulldown, T-bar) works too.
+    acc = np.c_[d["ax"], d["ay"], d["az"]]
+    gvec = np.median(acc[: max(10, int(1.0 / float(np.median(np.diff(t)))))], axis=0)
+    az = acc @ (gvec / np.linalg.norm(gvec))
+    d["avert"] = az
     dt = float(np.median(np.diff(t)))
     n_ref = max(10, int(1.0 / dt))
     g = float(np.median(az[:n_ref]))
@@ -137,7 +143,7 @@ def fig_overview(d, r, label, out):
     fig, axs = plt.subplots(3, 1, figsize=(13, 9), sharex=True, gridspec_kw={"height_ratios": [3, 3, 1.4]})
     t = d["t"]
     ax = axs[0]
-    ax.plot(t, d["az"], color=FG, lw=0.9, label="az (vertical)")
+    ax.plot(t, d["avert"], color=FG, lw=0.9, label="acceleration along gravity")
     ax.axhline(r["g"], color=GREY, lw=0.6)
     for ph, t0, t1 in phase_spans(d):
         if ph == "CONCENTRIC":
@@ -147,7 +153,7 @@ def fig_overview(d, r, label, out):
     for k, (te, c) in enumerate(r["fw_events"]):
         ax.axvline(te, color=RED, lw=1.2, label="firmware rep logged" if k == 0 else None)
         ax.text(te, ax.get_ylim()[1], f" fw {c}", color=RED, fontsize=8, va="top")
-    ax.set_ylabel("az  m/s²")
+    ax.set_ylabel("along gravity  m/s²")
     ax.set_title(f"{label}   entered={d['entered']}   firmware={r['fw_final']}   pulses={len(r['pulses'])}"
                  f" (excluding setup pull: {len(reps_only(r['pulses']))})")
     ax.legend(loc="upper right")

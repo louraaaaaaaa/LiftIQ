@@ -1,0 +1,21 @@
+file,original_name,exercise,athlete,athlete_set,captured_at,reps_confirmed,weight_kg_in_file,sensor
+lat-pulldown/01_lourenco_set1.csv,liftiq_2026-11-23_lat-pulldown_set1.csv,Lat pulldown,lourenco,1,2026-11-23T18:38:30.774Z,8,,LiftIQ-C846
+lat-pulldown/02_miguel_set1.csv,liftiq_2026-11-23_lat-pulldown_set2.csv,Lat pulldown,miguel,1,2026-11-23T18:40:16.166Z,10,,LiftIQ-C846
+lat-pulldown/03_lourenco_set2.csv,liftiq_2026-11-23_lat-pulldown_set3.csv,Lat pulldown,lourenco,2,2026-11-23T18:42:35.347Z,8,,LiftIQ-C846
+lat-pulldown/04_miguel_set2.csv,liftiq_2026-11-23_lat-pulldown_set4.csv,Lat pulldown,miguel,2,2026-11-23T18:44:08.764Z,10,,LiftIQ-C846
+lat-pulldown/05_lourenco_set3.csv,liftiq_2026-11-23_lat-pulldown_set5.csv,Lat pulldown,lourenco,3,2026-11-23T18:45:49.689Z,6,,LiftIQ-C846
+lat-pulldown/06_miguel_set3.csv,liftiq_2026-11-23_lat-pulldown_set6.csv,Lat pulldown,miguel,3,2026-11-23T18:48:25.645Z,8,,LiftIQ-C846
+lat-pulldown/07_lourenco_set4.csv,liftiq_2026-11-23_lat-pulldown_set7.csv,Lat pulldown,lourenco,4,2026-11-23T18:50:09.038Z,9,,LiftIQ-C846
+lat-pulldown/08_miguel_set4.csv,liftiq_2026-11-23_lat-pulldown_set8.csv,Lat pulldown,miguel,4,2026-11-23T18:52:50.870Z,7,,LiftIQ-C846
+seated-cable-row/01_lourenco_set1.csv,liftiq_2026-11-23_seated-cable-row_set1.csv,Seated cable row,lourenco,1,2026-11-23T19:12:11.789Z,9,50,LiftIQ-C846
+seated-cable-row/02_miguel_set1.csv,liftiq_2026-11-23_seated-cable-row_set1_2.csv,Seated cable row,miguel,1,2026-11-23T19:15:04.645Z,9,50,LiftIQ-C846
+seated-cable-row/03_lourenco_set2.csv,liftiq_2026-11-23_seated-cable-row_set1_3.csv,Seated cable row,lourenco,2,2026-11-23T19:17:00.196Z,8,50,LiftIQ-C846
+seated-cable-row/04_miguel_set2.csv,liftiq_2026-11-23_seated-cable-row_set2.csv,Seated cable row,miguel,2,2026-11-23T19:18:23.772Z,7,50,LiftIQ-C846
+seated-cable-row/05_lourenco_set3.csv,liftiq_2026-11-23_seated-cable-row_set3.csv,Seated cable row,lourenco,3,2026-11-23T19:19:53.708Z,6,50,LiftIQ-C846
+seated-cable-row/06_miguel_set3.csv,liftiq_2026-11-23_seated-cable-row_set4.csv,Seated cable row,miguel,3,2026-11-23T19:23:08.918Z,8,50,LiftIQ-C846
+tbar-rows/01_lourenco_set1.csv,liftiq_2026-11-23_tbar-rows_set1.csv,Tbar Rows,lourenco,1,2026-11-23T18:56:58.875Z,8,,LiftIQ-C846
+tbar-rows/02_miguel_set1.csv,liftiq_2026-11-23_tbar-rows_set2.csv,Tbar Rows,miguel,1,2026-11-23T18:59:21.969Z,10,,LiftIQ-C846
+tbar-rows/03_lourenco_set2.csv,liftiq_2026-11-23_tbar-rows_set3.csv,Tbar Rows,lourenco,2,2026-11-23T19:01:13.556Z,9,,LiftIQ-C846
+tbar-rows/04_miguel_set2.csv,liftiq_2026-11-23_tbar-rows_set1_2.csv,Tbar Rows,miguel,2,2026-11-23T19:04:45.372Z,8,,LiftIQ-C846
+tbar-rows/05_lourenco_set3.csv,liftiq_2026-11-23_tbar-rows_set2_2.csv,Tbar Rows,lourenco,3,2026-11-23T19:06:22.712Z,8,,LiftIQ-C846
+tbar-rows/06_miguel_set3.csv,liftiq_2026-11-23_tbar-rows_set3_2.csv,Tbar Rows,miguel,3,2026-11-23T19:08:44.824Z,8,,LiftIQ-C846

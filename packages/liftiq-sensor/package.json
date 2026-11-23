@@ -16,6 +16,9 @@
     "./ready-check": "./src/ready-check.js",
     "./analysis/pulses": "./src/analysis/pulses.js",
     "./analysis/live-counter": "./src/analysis/live-counter.js",
+    "./analysis/tilt": "./src/analysis/tilt.js",
+    "./analysis/tilt-live-counter": "./src/analysis/tilt-live-counter.js",
+    "./analysis/auto": "./src/analysis/auto.js",
     "./ble-client": "./src/ble-client.js",
     "./web-bluetooth-transport": "./src/web-bluetooth-transport.js"
   },

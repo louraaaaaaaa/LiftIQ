@@ -3,6 +3,7 @@
 import { PHASES } from "./workout.js";
 import { pictogramSvg, resolveImage, creditLine } from "./exercises.js";
 import { pulseChartSvg, allPulses } from "./pulse-chart.js";
+import { labelsFor, mountOfSet } from "./method-labels.js";
 import { datasetMediaHtml, wireDatasetMedia } from "./exercise-media.js";
 import { SUPPORT_BADGE, SUPPORT_WARNING, PAGE_SIZE, paginate } from "./exercise-db.js";
 import { formatWeight, hasWeight, repsText, setLabel, uniqueSetFileNames, formatDateTime } from "./set-format.js";
@@ -22,7 +23,7 @@ const IDS = [
   "readyTitle", "sensorCard", "sensorCardTitle", "sensorCardBattery", "readyConnectButton", "stillRow", "stillRing",
   "stillTitle", "stillText", "readyHint", "setupMessage", "startSetButton", "startSetLabel",
   "repCount", "repNote", "setConnLost", "stopButton",
-  "reviewTitle", "reviewCount", "reviewCountNote", "includeSetupRow", "includeSetupToggle", "includeSetupNote",
+  "reviewTitle", "reviewCount", "reviewCountNote", "includeSetupRow", "includeSetupToggle", "includeSetupNote", "reviewMountSelect", "reviewMountNote",
   "reviewWeightInput", "reviewChart", "reviewMetrics", "reviewBars", "reviewMessage", "repEditor", "repEditInput",
   "confirmRepsButton", "editCountButton", "discardSetButton",
   "restTitle", "restLast", "restClock", "restCountdown", "restFill", "restStatus", "nextSetButton",
@@ -327,7 +328,7 @@ export class TrainView {
     const el = this.el;
     el.repCount.textContent = String(snap.live.count);
     el.repNote.textContent = snap.live.ready
-      ? "Counts the first (setup) pull too; you can exclude it after the set."
+      ? (snap.live.method === "tilt" ? "Counts every swing of the arm; the pull from rest is dropped once the second rep shows the working level." : "Counts the first (setup) pull too; you can exclude it after the set.")
       : "Waiting for the first still second…";
     el.setConnLost.hidden = ctx.connected;
   }
@@ -336,10 +337,11 @@ export class TrainView {
     const el = this.el;
     const r = snap.review;
     if (!r) return;
+    const L = labelsFor(r.method);
     el.reviewCount.textContent = String(r.count);
     el.reviewCountNote.textContent = r.edited
       ? `reps (you edited it; detected ${r.detected})`
-      : `reps detected${r.includeSetup ? " (setup pull included)" : r.flagged ? " (setup pull excluded)" : ""}`;
+      : `reps detected${r.includeSetup ? ` (${L.firstPull} included)` : r.flagged ? ` (${L.firstPull} excluded)` : ""}`;
     el.confirmRepsButton.textContent = `Yes, ${r.count} ${r.count === 1 ? "rep" : "reps"}`;
     el.confirmRepsButton.disabled = r.saving;
     el.discardSetButton.disabled = r.saving;
@@ -347,7 +349,11 @@ export class TrainView {
     el.includeSetupToggle.checked = r.includeSetup;
     el.includeSetupNote.textContent = r.includeSetup
       ? `Counting the first pull as a rep (${r.repsWithSetup} reps).`
-      : `The first, longer pull looks like a setup pull and is not counted (${r.repsExcludingSetup} reps).`;
+      : `${L.firstPullLong} and is not counted (${r.repsExcludingSetup} reps).`;
+    if (document.activeElement !== el.reviewMountSelect) el.reviewMountSelect.value = snap.mountChoice || "auto";
+    el.reviewMountNote.textContent = snap.mountChoice === "auto"
+      ? `Auto chose: ${L.method === "tilt" ? "rotating arm (tilt angle)" : "cable stack (vertical movement)"}. Change it if the count looks wrong.`
+      : `Set to ${snap.mountChoice === "rotary" ? "rotating arm" : "cable stack"} for this exercise.`;
     el.reviewMessage.textContent = snap.error || "";
     const warn = SUPPORT_WARNING[this.library.get(snap.exercise?.id)?.support] || "";
     el.supportWarning.textContent = warn;
@@ -356,28 +362,28 @@ export class TrainView {
     if (changed) { this.editing = false; el.repEditor.hidden = true; }
     if (!el.repEditor.hidden && document.activeElement !== el.repEditInput) el.repEditInput.value = String(r.count);
 
-    const key = `${r.includeSetup}|${r.analysis.totalPulses}|${r.sampleCount}`;
+    const key = `${r.includeSetup}|${r.analysis.totalPulses}|${r.sampleCount}|${r.method}`;
     if (key !== this.reviewKey || changed) {
       this.reviewKey = key;
       const a = r.analysis;
       const all = allPulses(a);
       // chart shows every pulse; the setup pull is highlighted and labelled S when excluded
-      el.reviewChart.innerHTML = pulseChartSvg(a.series, all, { includeSetup: r.includeSetup });
+      el.reviewChart.innerHTML = pulseChartSvg(a.series, all, { includeSetup: r.includeSetup, unit: L.chartUnit });
       const m = a.metrics;
       el.reviewMetrics.innerHTML = [
-        ["Mean peak velocity", `${fmt(m.meanPeakVelocity)} m/s`],
-        ["Velocity loss", m.velocityLossPct === null ? "— (needs 4+ reps)" : `${fmt(m.velocityLossPct, 0)} %`],
+        [L.speedName, `${fmt(m.meanPeakVelocity, L.speedDigits)} ${L.speedUnit}`],
+        [L.lossName, m.velocityLossPct === null ? "— (needs 4+ reps)" : `${fmt(m.velocityLossPct, 0)} %`],
         ["Mean rep period", `${fmt(m.meanRepPeriodS, 1)} s`],
-        ["Mean up-stroke", `${fmt(m.meanUpstrokeCm, 0)} cm (est.)`],
+        [L.lenName, `${fmt(m.meanUpstrokeCm, 0)} ${L.lenUnit}${L.lenNote}`],
       ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
       const maxV = Math.max(0.01, ...all.map((p) => p.vPeak));
       let n = 0;
       el.reviewBars.innerHTML = all.map((p) => {
         const excluded = p.setup && !r.includeSetup;
-        const label = excluded ? "Setup" : `Rep ${++n}`;
+        const label = excluded ? (L.method === "tilt" ? "From rest" : "Setup") : `Rep ${++n}`;
         return `<li class="${excluded ? "is-setup" : ""}"><span class="bar-label">${label}</span>
           <span class="bar-track"><span style="width:${(100 * p.vPeak / maxV).toFixed(0)}%"></span></span>
-          <span class="bar-values">${fmt(p.vPeak)} m/s · ${fmt(p.upstrokeCm, 0)} cm · ${p.timeToNextS === null ? "end" : `${fmt(p.timeToNextS, 1)} s`}</span></li>`;
+          <span class="bar-values">${fmt(p.vPeak, L.speedDigits)} ${L.speedUnit} · ${fmt(p.upstrokeCm, 0)} ${L.lenUnit} · ${p.timeToNextS === null ? "end" : `${fmt(p.timeToNextS, 1)} s`}</span></li>`;
       }).join("");
     }
   }
@@ -412,7 +418,7 @@ export class TrainView {
   #summary(snap) {
     const rows = snap.summary || [];
     this.el.summaryTitle.textContent = snap.exercise?.name || "Summary";
-    this.el.summaryBody.innerHTML = rows.map((r) => `<tr><th scope="row">${r.setNumber}</th><td>${hasWeight(r.weightKg) ? formatWeight(r.weightKg) : "—"}</td><td>${r.reps}</td><td>${fmt(r.meanPeakVelocity)}</td><td>${r.velocityLossPct === null ? "—" : `${fmt(r.velocityLossPct, 0)} %`}</td><td>${fmt(r.meanRepPeriodS, 1)}</td></tr>`).join("");
+    this.el.summaryBody.innerHTML = rows.map((r) => `<tr><th scope="row">${r.setNumber}</th><td>${hasWeight(r.weightKg) ? formatWeight(r.weightKg) : "—"}</td><td>${r.reps}</td><td>${fmt(r.meanPeakVelocity, r.unit === "°/s" ? 0 : 2)}${r.unit === "°/s" ? " °/s" : ""}</td><td>${r.velocityLossPct === null ? "—" : `${fmt(r.velocityLossPct, 0)} %`}</td><td>${fmt(r.meanRepPeriodS, 1)}</td></tr>`).join("");
   }
 
   renderResume(pending) {
@@ -482,9 +488,9 @@ export class TrainView {
     body.className = "set-body";
     const m = set.metrics || {};
     body.innerHTML = `<dl class="metric-grid">
-      <div><dt>Reps</dt><dd>${set.repsConfirmed} <small>${set.repsSource === "user-edited" ? "edited" : "sensor-confirmed"}; detected ${set.repsDetectedExcludingSetup} / ${set.repsDetectedWithSetup} with setup${set.setupPullIncluded ? ", setup pull counted" : ""}</small></dd></div>
-      <div><dt>Mean peak velocity</dt><dd>${fmt(m.meanPeakVelocity)} m/s</dd></div>
-      <div><dt>Velocity loss</dt><dd>${m.velocityLossPct === null || m.velocityLossPct === undefined ? "—" : `${fmt(m.velocityLossPct, 0)} %`}</dd></div>
+      <div><dt>Reps</dt><dd>${set.repsConfirmed} <small>${set.repsSource === "user-edited" ? "edited" : "sensor-confirmed"}; detected ${set.repsDetectedExcludingSetup} / ${set.repsDetectedWithSetup} with ${labelsFor(set).firstPull}${set.setupPullIncluded ? `, ${labelsFor(set).firstPull} counted` : ""}</small></dd></div>
+      <div><dt>${labelsFor(set).speedName}</dt><dd>${fmt(m.meanPeakVelocity, labelsFor(set).speedDigits)} ${labelsFor(set).speedUnit}</dd></div>
+      <div><dt>${labelsFor(set).lossName}</dt><dd>${m.velocityLossPct === null || m.velocityLossPct === undefined ? "—" : `${fmt(m.velocityLossPct, 0)} %`}</dd></div>
       <div><dt>Rep period</dt><dd>${fmt(m.meanRepPeriodS, 1)} s</dd></div>
       <div><dt>Rest before next</dt><dd>${set.restS === null || set.restS === undefined ? "—" : `${set.restS} s`}</dd></div></dl>
       ${set.note ? `<p class="muted">Note: ${esc(set.note)}</p>` : ""}
@@ -513,8 +519,8 @@ export class TrainView {
       loaded = true;
       const samples = await loadSamples(set.id);
       if (!samples?.length) return;
-      const a = analyze(samples, { includeSetupPull: set.setupPullIncluded });
-      body.querySelector(".history-chart").innerHTML = pulseChartSvg(a.series, allPulses(a), { includeSetup: set.setupPullIncluded });
+      const a = analyze(samples, { includeSetupPull: set.setupPullIncluded, mount: mountOfSet(set) });
+      body.querySelector(".history-chart").innerHTML = pulseChartSvg(a.series, allPulses(a), { includeSetup: set.setupPullIncluded, unit: labelsFor(set).chartUnit });
     });
     return d;
   }

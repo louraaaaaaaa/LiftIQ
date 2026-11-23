@@ -5,8 +5,9 @@
 //   -> HOME (add another exercise) | finish workout.
 // The capture itself is the existing SessionMachine (calibration, 50 Hz recording, disconnect handling);
 // this module only adds exercise/set bookkeeping, analysis and persistence on top of it.
-import { analyzeSet } from "./analysis/pulses.js";
-import { createLiveCounter } from "./analysis/live-counter.js";
+import { analyzeByMount } from "./analysis/auto.js";
+import { createAutoLiveCounter } from "./analysis/auto.js";
+import { mountOfSet } from "./method-labels.js";
 import { STATES } from "./session.js";
 import { QUICK_EXERCISE, customExercise } from "./exercises.js";
 import { setLabel } from "./set-format.js";
@@ -19,6 +20,7 @@ export const READY_FRESH_MS = 1500; // a readiness report older than this no lon
 export const READY_HINT_MS = 5000; // show "machine moving?" hint after this long without stillness
 export const CONFIRMS = Object.freeze({ CANCEL_SET: "cancel-set", DISCARD_SET: "discard-set" });
 export const DEFAULT_SETTINGS = Object.freeze({ restS: 90, stepKg: 5 });
+export const MOUNT_CHOICES = Object.freeze(["auto", "stack", "rotary"]);
 export const MAX_WEIGHT_KG = 999;
 export const MAX_REPS = 999;
 const REST_ADJUST_S = 15;
@@ -33,6 +35,8 @@ export function sanitizeSettings(raw) {
     restS: Number.isFinite(restS) && restS >= 0 && restS <= 1800 ? Math.round(restS) : DEFAULT_SETTINGS.restS,
     stepKg: Number.isFinite(stepKg) && stepKg > 0 && stepKg <= 100 ? stepKg : DEFAULT_SETTINGS.stepKg,
     restByExercise: raw?.restByExercise && typeof raw.restByExercise === "object" ? { ...raw.restByExercise } : {},
+    mountByExercise: Object.fromEntries(Object.entries(raw?.mountByExercise && typeof raw.mountByExercise === "object" ? raw.mountByExercise : {})
+      .filter(([, m]) => MOUNT_CHOICES.includes(m))),
   };
 }
 
@@ -55,7 +59,7 @@ function metricsRecord(m) {
 export function summaryRows(sets) {
   return [...sets].sort((a, b) => a.setNumber - b.setNumber).map((s) => ({
     setNumber: s.setNumber, weightKg: s.weightKg, reps: s.repsConfirmed,
-    meanPeakVelocity: s.metrics?.meanPeakVelocity ?? null,
+    meanPeakVelocity: s.metrics?.meanPeakVelocity ?? null, unit: s.analysisMethod === "tilt" ? "°/s" : "m/s",
     velocityLossPct: s.metrics?.velocityLossPct ?? null,
     meanRepPeriodS: s.metrics?.meanRepPeriodS ?? null,
   }));
@@ -74,7 +78,7 @@ export function buildExerciseReportData(block, sets, samplesBySetId = {}) {
       const samples = samplesBySetId[s.id];
       let series = null;
       if (samples?.length) {
-        const a = analyzeSet(samples, { includeSetupPull: s.setupPullIncluded });
+        const a = analyzeByMount(samples, { includeSetupPull: s.setupPullIncluded, mount: mountOfSet(s) });
         series = a.series;
       }
       return {
@@ -92,8 +96,8 @@ export function buildExerciseReportData(block, sets, samplesBySetId = {}) {
 export class WorkoutMachine {
   constructor({
     session, storage, clock = { now: () => Date.now() }, uuid = () => globalThis.crypto.randomUUID(),
-    settings = DEFAULT_SETTINGS, versions = {}, sensorName = () => "", analyze = analyzeSet,
-    createCounter = createLiveCounter, onRestDone = () => {}, log = () => {}, calibrate = false,
+    settings = DEFAULT_SETTINGS, versions = {}, sensorName = () => "", analyze = analyzeByMount,
+    createCounter = createAutoLiveCounter, onRestDone = () => {}, log = () => {}, calibrate = false,
   }) {
     Object.assign(this, { session, storage, clock, uuid, versions, sensorName, analyze, createCounter, onRestDone, log, calibrate });
     this.settings = sanitizeSettings(settings);
@@ -142,8 +146,9 @@ export class WorkoutMachine {
       weightKg: this.weightKg, note: this.note, setNumber: this.setNumber, stepKg: this.settings.stepKg,
       live: { ...this.live }, session: this.session.snapshot(), lastSet: this.lastSet,
       error: this.error, message: this.message,
+      mountChoice: this.effectiveMount(),
       review: review && {
-        analysis: review.analysis, flagged: review.flagged, includeSetup: review.includeSetup,
+        analysis: review.analysis, method: review.method, flagged: review.flagged, includeSetup: review.includeSetup,
         repsWithSetup: review.repsWithSetup, repsExcludingSetup: review.repsExcludingSetup,
         count: review.count, detected: review.detected, edited: review.edited, saving: Boolean(review.saving),
         durationS: review.meta.durationS, sampleCount: review.meta.sampleCount,
@@ -184,6 +189,28 @@ export class WorkoutMachine {
 
   // ---- settings ------------------------------------------------------------
   updateSettings(raw) { this.settings = sanitizeSettings({ ...this.settings, ...raw }); this._emit(); return this.settings; }
+  /** The mount to analyse with: the person's choice for this exercise, else the exercise's own, else auto. */
+  effectiveMount() {
+    return this.settings.mountByExercise?.[this.exercise?.id] ?? this.exercise?.mount ?? "auto";
+  }
+
+  /**
+   * "Counted as": cable stack, rotating arm or auto. Remembered for the exercise (settings.mountByExercise, which the app
+   * persists) and applied to the next set; on the review screen the current set is analysed again with it.
+   */
+  setMount(mount) {
+    if (!MOUNT_CHOICES.includes(mount) || !this.exercise) return false;
+    this.settings = sanitizeSettings({ ...this.settings, mountByExercise: { ...this.settings.mountByExercise, [this.exercise.id]: mount } });
+    if (this.phase === PHASES.REVIEW && this.review) {
+      const r = this.review;
+      const keepEdit = r.edited ? r.count : null;
+      Object.assign(r, this._analyses(r.samples), { includeSetup: false });
+      this._recount(keepEdit);
+    }
+    this._emit();
+    return true;
+  }
+
   _restSeconds() { return this.settings.restByExercise?.[this.exercise?.id] ?? this.settings.restS; }
 
   // ---- history lookups (for the picker and weight prefill) --------------------
@@ -361,7 +388,7 @@ export class WorkoutMachine {
   async _beginSet() {
     this.arming = false;
     this.error = "";
-    this._counter = this.createCounter();
+    this._counter = this.createCounter({ mount: this.effectiveMount() });
     this._fed = 0;
     this._seenActive = false;
     this.live = { count: 0, ready: false };
@@ -403,7 +430,7 @@ export class WorkoutMachine {
         const s = samples[this._fed];
         this._counter.push({ t: s.elapsed_s, ax: s.ax_m_s2, ay: s.ay_m_s2, az: s.az_m_s2 });
       }
-      this.live = { count: this._counter.count, ready: this._counter.ready };
+      this.live = { count: this._counter.count, ready: this._counter.ready, method: this._counter.method };
     }
     if (snap.state === STATES.REVIEWING && !this._taking) {
       this._taking = true;
@@ -439,19 +466,23 @@ export class WorkoutMachine {
   }
 
   _openReview({ meta, samples, includeSetup = false, count = null, edited = false }) {
-    const withSetup = this.analyze(samples, { includeSetupPull: true });
-    const without = this.analyze(samples, { includeSetupPull: false });
-    const flagged = Boolean(withSetup.setupPull);
-    this.review = {
-      meta, samples, withSetup, without, flagged,
-      repsWithSetup: withSetup.totalPulses,
-      repsExcludingSetup: flagged ? withSetup.totalPulses - 1 : withSetup.totalPulses,
-      includeSetup: flagged && includeSetup,
-      count: null, edited, saving: false,
-    };
+    this.review = { meta, samples, ...this._analyses(samples), count: null, edited, saving: false };
+    this.review.includeSetup = this.review.flagged && includeSetup;
     this._recount(count);
     this.phase = PHASES.REVIEW;
     this._emit();
+  }
+
+  _analyses(samples) {
+    const mount = this.effectiveMount();
+    const withSetup = this.analyze(samples, { includeSetupPull: true, mount });
+    const without = this.analyze(samples, { includeSetupPull: false, mount });
+    const flagged = Boolean(withSetup.setupPull);
+    return {
+      withSetup, without, flagged, method: withSetup.method ?? "pulse",
+      repsWithSetup: withSetup.totalPulses,
+      repsExcludingSetup: flagged ? withSetup.totalPulses - 1 : withSetup.totalPulses,
+    };
   }
 
   _recount(forced = null) {
@@ -506,7 +537,7 @@ export class WorkoutMachine {
       exerciseId: this.exercise.id, exerciseName: this.exercise.name, setNumber: this.setNumber,
       weightKg: this.weightKg, startedAt: r.meta.startedAt, durationS: r.meta.durationS,
       repsDetectedWithSetup: r.repsWithSetup, repsDetectedExcludingSetup: r.repsExcludingSetup,
-      setupPullFlagged: r.flagged, setupPullIncluded: r.includeSetup,
+      setupPullFlagged: r.flagged, setupPullIncluded: r.includeSetup, analysisMethod: r.method, mount: this.effectiveMount(),
       repsConfirmed: r.count, repsSource: r.edited ? "user-edited" : "sensor-confirmed",
       metrics: metricsRecord(r.analysis.metrics),
       pulses: r.withSetup.reps.map(pulseRecord),

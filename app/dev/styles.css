@@ -735,6 +735,9 @@ footer {
 .review-count { display: flex; align-items: baseline; gap: 12px; }
 .review-count b { color: var(--teal); font: 700 72px/1 var(--display); letter-spacing: -3px; font-variant-numeric: tabular-nums; }
 .review-count span { color: var(--muted); font-size: 13px; }
+.mount-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--paper-bright); }
+.mount-row span { display: grid; gap: 3px; }
+.mount-row select { min-height: 44px; max-width: 48%; font: inherit; }
 .switch-row { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--paper-bright); cursor: pointer; }
 .switch-row input { width: 26px; height: 26px; accent-color: #c5f36b; flex: 0 0 auto; }
 .switch-row span { display: grid; gap: 3px; }

@@ -16,7 +16,7 @@ import { buildLibrary, facets, filterExercises, leanExercise, loadExerciseIndex 
 import { isMediaEnabled, setMediaEnabled } from "./exercise-media.js";
 import { TrainView, inlineConfirm } from "./train-view.js";
 import { RestAlert } from "./rest-alert.js";
-import { analyzeSet } from "./analysis/pulses.js";
+import { analyzeByMount } from "./analysis/auto.js";
 import { describeInfo, describeBattery, NOTIFY_HZ } from "./protocol.js";
 import { createStillnessDetector } from "./ready-check.js";
 import { PhotoService } from "./photos.js";
@@ -311,7 +311,7 @@ async function refreshHistory() {
       onDownload: downloadSet,
       onDelete: deleteSet,
       loadSamples: (id) => workoutStorage.getSamples(id),
-      analyze: analyzeSet,
+      analyze: analyzeByMount,
     });
     views.renderHistory(await storage.getAll(), {
       onDownload: downloadCsv,
@@ -537,6 +537,10 @@ $("startSetButton").addEventListener("click", () => {
   void workout.startSet();
 });
 $("cancelSetButton").addEventListener("click", () => workout.requestConfirm("cancel-set"));
+$("reviewMountSelect").addEventListener("change", () => {
+  if (!workout.setMount($("reviewMountSelect").value)) return;
+  try { localStorage.setItem(TRAIN_SETTINGS_KEY, JSON.stringify(workout.settings)); } catch { /* ignore */ }
+});
 $("includeSetupToggle").addEventListener("change", () => workout.setIncludeSetup($("includeSetupToggle").checked));
 $("reviewWeightMinus").addEventListener("click", () => workout.stepWeight(-1));
 $("reviewWeightPlus").addEventListener("click", () => workout.stepWeight(1));

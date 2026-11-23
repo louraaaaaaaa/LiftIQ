@@ -272,6 +272,14 @@
               <span><b>Include setup pull</b><small id="includeSetupNote">The first, longer pull is not counted.</small></span>
             </label>
           </div>
+          <label class="mount-row" for="reviewMountSelect">
+            <span><b>Counted as</b><small id="reviewMountNote">Auto picks the method from how the sensor moved.</small></span>
+            <select id="reviewMountSelect" aria-describedby="reviewMountNote">
+              <option value="auto">Auto</option>
+              <option value="stack">Cable stack (moves up and down)</option>
+              <option value="rotary">Rotating arm (swings)</option>
+            </select>
+          </label>
           <div class="review-actions">
             <button class="button button-primary big-action" id="confirmRepsButton" type="button">Yes, 0 reps</button>
             <button class="button button-secondary big-action" id="editCountButton" type="button">Edit count</button>
@@ -326,7 +334,7 @@
           <div class="table-wrap">
             <table class="summary-table" id="summaryTable">
               <caption class="sr-only">Sets of this exercise</caption>
-              <thead><tr><th scope="col">Set</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Mean peak v (m/s)</th><th scope="col">Velocity loss</th><th scope="col">Rep period (s)</th></tr></thead>
+              <thead><tr><th scope="col">Set</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Mean peak speed</th><th scope="col">Velocity loss</th><th scope="col">Rep period (s)</th></tr></thead>
               <tbody id="summaryBody"></tbody>
             </table>
           </div>
