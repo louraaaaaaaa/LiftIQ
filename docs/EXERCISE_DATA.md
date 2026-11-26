@@ -9,7 +9,7 @@ Purpose: exercise dataset, media licence status and the runtime-link rules used 
 On 2026-11-22 the project owner decided to display the dataset media through runtime links with attribution. The dataset README/NOTICE tell downstream users to obtain their own Gym visual license before reusing the media; clarification from Gym visual / the dataset author is PENDING. If they object, set EXERCISE_MEDIA_ENABLED_DEFAULT=false or remove the media source — nothing else depends on it.
 
 What that means in the code:
-- `EXERCISE_MEDIA_ENABLED_DEFAULT` (one constant in `app/dev/exercise-media.js`) is the default of the Settings switch "Online exercise previews" (Sensor > Training settings). Off = no request to a media host, pictograms/photos only.
+- `EXERCISE_MEDIA_ENABLED_DEFAULT` (one constant in `app/dev/exercise-media.js`) is the default of the switch "Exercise pictures" (Sensor > Settings). Off = no request to a media host, pictograms/photos only.
 - The images and GIFs are NEVER copied into this repository (a test fails if a `.gif` or an exercise-db image appears). They are loaded in the user's browser from the dataset's public repository at a pinned commit, 180x180 only, never shown larger than 180 CSS px.
 - Every displayed dataset image or GIF carries "© Gym visual — https://gymvisual.com/" (linked) through ONE shared renderer, `datasetMediaHtml()`; a unit test checks it for images, GIFs, thumbnails and full size.
 - Media request failures degrade quietly: primary URL, fallback URL, then the pictogram (caption hidden because nothing from the dataset is shown).
@@ -34,7 +34,7 @@ Record keys: `i` id, `n` name, `c` category, `b` body part, `e` equipment, `t` t
 
 `app/dev/exercise-db.js` (pure, unit tested): the library is the user's custom machines, the 10 seed machines and the dataset (mapped dataset entries are not listed twice). Ids: seeds and custom machines keep their ids and names (saved sets, history and CSV names are unchanged; a test uses old set shapes), dataset entries are `ds-<datasetId>`. Only a small record (`leanExercise`: id, name, machine, muscles, cue, pictogram) is persisted with a workout; dataset details are looked up from the index by id.
 
-Picker: chips "Stack machines" (default: supported equipment plus the user's own machines) and "All"; filters body part / target muscle / equipment; search over name, muscle, equipment (all words must match); recently used first; pages of 40 with infinite scroll (IntersectionObserver, "Show more" button where it is unavailable); "Type your own machine name" is an inline form at the top. Setup screen: target and secondary muscles, equipment, support badge, collapsible "How to do it" (English steps), "Show movement" (the GIF is requested only when this box is opened), beside "Your machine" (own photo, else Wikimedia example, else pictogram).
+Picker: chips "Stack machines" (default: supported equipment plus the user's own machines) and "All"; filters body part / target muscle / equipment; search over name, muscle, equipment (all words must match); recently used first; pages of 40 with infinite scroll (IntersectionObserver, "Show more" button where it is unavailable); typing a name that is not in the library offers "Add <name> as a new machine" under the search field. Setup screen: target and secondary muscles, equipment, a support note for experimental / unsupported equipment, collapsible "How to do it" (English steps), "Show movement" (the GIF is requested only when this box is opened), beside "Your machine" (own photo, else Wikimedia example, else pictogram).
 
 ### Seed machine -> dataset exercise
 
@@ -59,10 +59,10 @@ The mapping is `SEED_DATASET_MAP` in `exercise-db.js`; a test checks that every 
 
 | Class | Badge | Dataset `equipment` values (count) |
 |---|---|---|
-| supported | Rep analysis: validated for cable stack | cable (157); also LiftIQ labels "Cable stack", "Stack machine", "selectorized" |
-| experimental | Rep analysis: experimental | leverage machine (81), sled machine (15), smith machine (48) |
-| not supported | Rep analysis: not supported | body weight (325), dumbbell (294), barbell (154), band (54), kettlebell (41), weighted (36), stability ball (28), ez barbell (23), assisted (15), medicine ball (13), rope (10), roller (8), resistance band (7), bosu ball (3), olympic barbell (2), wheel roller (2), hammer (1, sledge hammer), tire (1), trap bar (1), upper body ergometer (1), skierg machine (1), stationary bike (1), elliptical machine (1), stepmill machine (1) |
-| unknown (no badge) | | the user's custom machines, Quick set |
+| supported | (no note) | cable (157); also LiftIQ labels "Cable stack", "Stack machine", "selectorized" |
+| experimental | Rep counting is experimental on this kind of machine. | leverage machine (81), sled machine (15), smith machine (48) |
+| not supported | Rep counting is not made for this equipment. | body weight (325), dumbbell (294), barbell (154), band (54), kettlebell (41), weighted (36), stability ball (28), ez barbell (23), assisted (15), medicine ball (13), rope (10), roller (8), resistance band (7), bosu ball (3), olympic barbell (2), wheel roller (2), hammer (1, sledge hammer), tire (1), trap bar (1), upper body ergometer (1), skierg machine (1), stationary bike (1), elliptical machine (1), stepmill machine (1) |
+| unknown (no note) | | the user's custom machines, Quick set |
 
 Note: many "leverage machines" in a real gym are weight-stack machines with a lever arm; they stay experimental until a recording per machine type validates the analysis. The "Stack machines" chip therefore lists cable exercises plus the 10 seeds (163 entries).
 

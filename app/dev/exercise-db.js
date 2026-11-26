@@ -9,16 +9,17 @@ export const PAGE_SIZE = 40;
 
 // ---- sensor support ---------------------------------------------------------------------------
 export const SUPPORT = Object.freeze({ SUPPORTED: "supported", EXPERIMENTAL: "experimental", UNSUPPORTED: "unsupported", UNKNOWN: "unknown" });
-export const SUPPORT_BADGE = Object.freeze({
-  supported: "Rep analysis: validated for cable stack",
-  experimental: "Rep analysis: experimental",
-  unsupported: "Rep analysis: not supported",
+// Shown on the weight screen (note) and the review screen (warning); nothing for supported or unknown equipment.
+export const SUPPORT_NOTE = Object.freeze({
+  supported: "",
+  experimental: "Rep counting is experimental on this kind of machine.",
+  unsupported: "Rep counting is not made for this equipment.",
   unknown: "",
 });
 export const SUPPORT_WARNING = Object.freeze({
   supported: "",
-  experimental: "Rep analysis is experimental for this kind of machine (the weight moves on an arc or on a sled). Check the count and edit it if needed.",
-  unsupported: "Rep analysis is not validated for this equipment (free weights, body weight, bands or cardio). The count may be wrong: check it and edit it if needed.",
+  experimental: "Rep counting is experimental on this kind of machine. Check the count.",
+  unsupported: "Rep counting is not made for this equipment (free weights, body weight, bands, cardio). Check the count.",
   unknown: "",
 });
 

@@ -90,7 +90,7 @@ and `constants-guard.test.js`. A firmware that violates one of these breaks rele
    saves the READ value at stop).
 7. **Battery field is in every packet** (0 = unavailable, never garbage).
 8. **READ of the telemetry characteristic** returns a valid 18-byte packet at any time while connected.
-9. **Advertising resumes after disconnect**, so the app can reconnect without a power cycle.
+9. **Advertising resumes after disconnect**, so the app can reconnect without a power cycle. *(Since firmware `s0.4` with `POWER_SLEEP 1`: advertising resumes for a 10 s grace period only, then the sensor deep-sleeps and must be shaken to wake; a power cycle also works. Compile with `POWER_SLEEP 0` for the old behaviour.)*
 10. **Unknown/new traffic is harmless**: an app that never touches RAW/INFO sees exactly the v1 behaviour.
 
 ## 5. INFO characteristic (read-only, protocol 1.1)

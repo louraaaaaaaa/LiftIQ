@@ -5,26 +5,25 @@ import { pictogramSvg, resolveImage, creditLine } from "./exercises.js";
 import { pulseChartSvg, allPulses } from "./pulse-chart.js";
 import { labelsFor, mountOfSet } from "./method-labels.js";
 import { datasetMediaHtml, wireDatasetMedia } from "./exercise-media.js";
-import { SUPPORT_BADGE, SUPPORT_WARNING, PAGE_SIZE, paginate } from "./exercise-db.js";
-import { formatWeight, hasWeight, repsText, setLabel, uniqueSetFileNames, formatDateTime } from "./set-format.js";
+import { SUPPORT_NOTE, SUPPORT_WARNING, PAGE_SIZE, paginate } from "./exercise-db.js";
+import { formatWeight, hasWeight, repsText, setLabel, shortSetLabel, uniqueSetFileNames, formatDateTime } from "./set-format.js";
 
 const IDS = [
-  "workoutBar", "backButton", "barMachine", "barMeta", "barSensor", "barSensorText", "stageStepper", "stageAnnounce",
+  "workoutBar", "backButton", "barMachine", "barMeta", "barSensor", "barSensorText", "stageAnnounce",
   "confirmRow", "confirmText", "confirmYes", "confirmNo",
   "trainHome", "trainWeight", "trainReady", "trainSet", "trainReview", "trainRest", "trainSummary",
   "resumeBanner", "resumeText", "resumeActions", "resumeConfirm",
-  "homeConn", "homeConnText", "homeConnectButton", "recentBlock", "recentList", "exerciseList", "exerciseSearch",
-  "customExerciseForm", "customExerciseName", "finishWorkoutHomeButton",
+  "recentBlock", "recentList", "exerciseList", "exerciseSearch", "addCustomButton", "finishWorkoutHomeButton",
   "exerciseSentinel", "showMoreButton", "exerciseCount", "exerciseInfo", "supportBadge", "exerciseMeta", "movementBox", "movementBody",
   "instructionsBox", "instructionList", "supportWarning",
   "weightHero", "creditLine", "takePhotoButton", "pickPhotoButton", "removePhotoButton", "photoMessage",
-  "setupSetNumber", "setupExerciseName", "setupCue", "setupLast", "exerciseNameEdit", "weightInput", "weightStepNote",
+  "setupExerciseName", "setupCue", "setupLast", "exerciseNameEdit", "weightInput",
   "setNote", "removeMachineButton",
   "readyTitle", "sensorCard", "sensorCardTitle", "sensorCardBattery", "readyConnectButton", "stillRow", "stillRing",
   "stillTitle", "stillText", "readyHint", "setupMessage", "startSetButton", "startSetLabel",
   "repCount", "repNote", "setConnLost", "stopButton",
-  "reviewTitle", "reviewCount", "reviewCountNote", "includeSetupRow", "includeSetupToggle", "includeSetupNote", "reviewMountSelect", "reviewMountNote",
-  "reviewWeightInput", "reviewChart", "reviewMetrics", "reviewBars", "reviewMessage", "repEditor", "repEditInput",
+  "reviewTitle", "reviewCount", "reviewCountNote", "includeSetupRow", "includeSetupToggle", "includeSetupLabel", "includeSetupNote",
+  "reviewMountSelect", "reviewMountNote", "reviewWeightInput", "reviewChart", "reviewChartCaption", "reviewMetrics", "reviewBars", "reviewMessage", "repEditor", "repEditInput",
   "confirmRepsButton", "editCountButton", "discardSetButton",
   "restTitle", "restLast", "restClock", "restCountdown", "restFill", "restStatus", "nextSetButton",
   "summaryTitle", "summaryBody", "workoutHistory", "historyCount",
@@ -33,13 +32,13 @@ const IDS = [
 const STAGE_LABELS = { machine: "Machine", weight: "Weight", ready: "Ready check", set: "Set", review: "Review", rest: "Rest" };
 const CONFIRM_TEXT = {
   "cancel-set": "Cancel this set? The recording is discarded.",
-  "discard-set": "Really discard this set? The recorded data is deleted.",
+  "discard-set": "Discard this set? Its data is deleted.",
 };
 const fmt = (x, d = 2) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toFixed(d));
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-/** Replace an action button by an inline "Really X? [Yes] [No]" row (no pop-up). */
+/** Show an inline "<text> [Yes] [No]" row under an action button (no pop-up). */
 export function inlineConfirm(anchor, text, onYes) {
   const host = anchor.closest(".history-actions") || anchor.parentElement;
   const existing = host.parentElement.querySelector(":scope > .inline-confirm");
@@ -94,14 +93,9 @@ export class TrainView {
   // Picture priority: own photo, packaged Wikimedia example, dataset thumbnail (online, with attribution), pictogram.
   #thumb(e) {
     const img = resolveImage(e, this.photos.get(e.id));
-    if (img) return `<span class="ds-frame"><img src="${esc(img.url)}" alt="" loading="lazy" decoding="async">${img.label ? `<em class="example-tag">Example</em>` : ""}</span>`;
+    if (img) return `<span class="ds-frame"><img src="${esc(img.url)}" alt="" loading="lazy" decoding="async"></span>`;
     const ds = e.ds && datasetMediaHtml({ sha: this.media.sha, kind: "image", file: e.ds.imageFile, alt: "", enabled: this.media.enabled, size: "thumb", placeholder: pictogramSvg(e.pictogram, { size: 40 }) });
     return ds || `<span class="ds-frame">${pictogramSvg(e.pictogram, { size: 44 })}</span>`;
-  }
-
-  #badge(e) {
-    const text = SUPPORT_BADGE[e.support] || "";
-    return text ? `<small class="support-badge is-${e.support}">${esc(text)}</small>` : "";
   }
 
   #cards(list, lastBy) {
@@ -112,7 +106,7 @@ export class TrainView {
         : [e.muscles?.[0], e.machine].filter(Boolean).join(" · ");
       return `<li class="ex-card" data-id="${esc(e.id)}">${this.#thumb(e)}
         <button class="ex-pick" type="button" data-id="${esc(e.id)}"><b>${esc(e.name)}</b>
-          <small class="${last ? "last-line" : ""}">${esc(info)}</small>${this.#badge(e)}</button></li>`;
+          <small class="${last ? "last-line" : ""}">${esc(info)}</small></button></li>`;
     }).join("");
   }
 
@@ -126,7 +120,7 @@ export class TrainView {
     this.el.exerciseCount.textContent = list.length ? `· ${list.length}` : "";
     this.el.exerciseList.replaceChildren();
     if (!list.length) {
-      this.el.exerciseList.innerHTML = '<li class="empty-history"><strong>No exercise matches</strong><span>Try "All", clear the filters, or type your own machine name above.</span></li>';
+      this.el.exerciseList.innerHTML = '<li class="empty-history">No match. Try "All", clear the filters, or add it as a new machine.</li>';
       this.el.showMoreButton.hidden = true;
       this.hasMore = false;
       return;
@@ -144,12 +138,20 @@ export class TrainView {
 
   loadMore() { if (this.hasMore) this.#appendPage(); }
 
+  /** The "Add <query> as a new machine" button under the search field; hidden when the name already exists. */
+  setNewMachine(name) {
+    const button = this.el.addCustomButton;
+    button.hidden = !name;
+    button.dataset.name = name || "";
+    button.textContent = name ? `Add “${name}” as a new machine` : "";
+  }
+
   // movement GIF: only requested when the "Show movement" box is opened
   #movement() {
     const el = this.el;
     const ds = this.current?.ds;
     if (!el.movementBox.open || !ds) return;
-    if (!this.media.enabled) { el.movementBody.textContent = "Online exercise previews are off (Sensor > Training settings)."; return; }
+    if (!this.media.enabled) { el.movementBody.textContent = "Exercise pictures are off (Sensor > Settings)."; return; }
     if (el.movementBody.dataset.id === this.current.id && el.movementBody.firstElementChild) return;
     el.movementBody.dataset.id = this.current.id;
     el.movementBody.innerHTML = datasetMediaHtml({ sha: this.media.sha, kind: "gif", file: ds.gifFile, alt: `${this.current.name}: movement animation`, enabled: true, size: "full", placeholder: pictogramSvg(this.current.pictogram, { size: 72 }) })
@@ -175,10 +177,6 @@ export class TrainView {
       parts.push(`Equipment: ${cap(ds.equipment)}`);
       el.exerciseMeta.textContent = parts.join(" · ");
     }
-    const badge = SUPPORT_BADGE[lib.support] || "";
-    el.supportBadge.textContent = badge;
-    el.supportBadge.dataset.level = lib.support;
-    el.supportBadge.hidden = !badge;
     el.instructionsBox.hidden = ds.steps.length === 0;
   }
 
@@ -195,7 +193,7 @@ export class TrainView {
 
     this.#bar(snap, ctx);
     this.#confirm(snap);
-    this.#home(snap, ctx);
+    this.#home(snap);
     if (stage === "weight") this.#weight(snap, changed);
     if (stage === "ready") this.#ready(snap, ctx);
     if (stage === "set") this.#set(snap, ctx);
@@ -220,36 +218,25 @@ export class TrainView {
     if (!show) return;
     el.barMachine.textContent = snap.exercise?.name || "Quick set";
     const parts = [`Set ${snap.setNumber}`];
-    parts.push(hasWeight(snap.weightKg) ? `${formatWeight(snap.weightKg)} kg` : "weight ?");
+    if (hasWeight(snap.weightKg)) parts.push(`${formatWeight(snap.weightKg)} kg`);
     el.barMeta.textContent = snap.phase === PHASES.SUMMARY ? "Summary" : parts.join(" · ");
     el.backButton.hidden = [PHASES.REST, PHASES.SUMMARY].includes(snap.phase);
     el.barSensor.dataset.state = ctx.connected ? "on" : "off";
     el.barSensorText.textContent = ctx.connected ? `Sensor${ctx.batteryText ? ` ${ctx.batteryText}` : ""}` : "Sensor off";
-    const order = ["machine", "weight", "ready", "set", "review", "rest"];
-    const at = order.indexOf(snap.stage);
-    [...el.stageStepper.children].forEach((li, i) => {
-      li.classList.toggle("is-done", i < at);
-      li.classList.toggle("is-current", i === at);
-      if (i === at) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
-    });
   }
 
   #confirm(snap) {
     const el = this.el;
     el.confirmRow.hidden = !snap.confirm;
     if (snap.confirm) {
-      el.confirmText.textContent = CONFIRM_TEXT[snap.confirm] || "Really?";
+      el.confirmText.textContent = CONFIRM_TEXT[snap.confirm] || "Are you sure?";
       if (this.lastConfirm !== snap.confirm) el.confirmNo.focus();
     }
     this.lastConfirm = snap.confirm;
   }
 
-  #home(snap, ctx) {
-    const el = this.el;
-    el.finishWorkoutHomeButton.hidden = !(snap.workout && snap.workout.blocks.some((b) => b.setIds.length));
-    el.homeConn.hidden = ctx.connected; // the connect card collapses to the header chip once connected
-    el.homeConnText.textContent = ctx.connecting ? "Connecting…" : "Sensor not connected";
-    el.homeConnectButton.disabled = Boolean(ctx.connecting);
+  #home(snap) {
+    this.el.finishWorkoutHomeButton.hidden = !(snap.workout && snap.workout.blocks.some((b) => b.setIds.length));
   }
 
   #weight(snap, changed) {
@@ -270,21 +257,23 @@ export class TrainView {
         : `<span class="hero-picto">${pictogramSvg(e.pictogram, { size: 96 })}</span>`;
     }
     this.#credit(img);
-    this.#exerciseInfo(this.library.get(e.id));
+    const lib = this.library.get(e.id);
+    this.#exerciseInfo(lib);
+    const support = SUPPORT_NOTE[lib?.support] || "";
+    el.supportBadge.textContent = support;
+    el.supportBadge.hidden = !support;
     el.removePhotoButton.hidden = img?.kind !== "photo";
     el.takePhotoButton.textContent = img?.kind === "photo" ? "Retake photo" : "Take photo";
     el.removeMachineButton.hidden = !e.custom;
-    el.setupSetNumber.textContent = String(snap.setNumber);
     const last = snap.lastSet;
     el.setupLast.textContent = last
       ? `Last set: ${hasWeight(last.weightKg) ? `${formatWeight(last.weightKg)} kg × ` : ""}${repsText(last.repsConfirmed)}`
-      : "First time with this machine.";
+      : "";
     if (document.activeElement !== el.weightInput) el.weightInput.value = hasWeight(snap.weightKg) ? formatWeight(snap.weightKg) : "";
     if (changed) el.setNote.value = snap.note || "";
-    el.weightStepNote.textContent = `Step ${snap.stepKg} kg`;
   }
 
-  // attribution under the image: label for generic example photos, "Photo: author, licence - Wikimedia Commons" linked to the source
+  // attribution under the image: "Example photo" label for generic photos, then author, licence and source link
   #credit(img) {
     const el = this.el.creditLine;
     el.replaceChildren();
@@ -303,17 +292,17 @@ export class TrainView {
     let state = "offline";
     if (ctx.connected) state = r.ready ? "ready" : r.still ? "settling" : "moving";
     el.sensorCard.dataset.state = state;
-    el.sensorCardTitle.textContent = ctx.connected ? (ctx.sensorName || "Sensor") + (state === "ready" ? " · ready ✓" : " · connected") : (ctx.connecting ? "Connecting…" : "Sensor not connected");
-    el.sensorCardBattery.textContent = ctx.connected && ctx.batteryText ? `Battery ${ctx.batteryText}` : "";
+    el.sensorCardTitle.textContent = ctx.connected ? (ctx.sensorName || "Sensor") : (ctx.connecting ? "Connecting…" : "Sensor not connected");
+    el.sensorCardBattery.textContent = ctx.connected && ctx.batteryText ? ctx.batteryText : "";
     el.sensorCardBattery.hidden = !(ctx.connected && ctx.batteryText);
     el.readyConnectButton.hidden = ctx.connected;
     el.readyConnectButton.disabled = Boolean(ctx.connecting);
     el.stillRow.hidden = !ctx.connected;
     el.stillRing.style.strokeDashoffset = String(100 - Math.round(r.progress * 100));
-    el.stillTitle.textContent = state === "ready" ? "Ready ✓" : "Keep the machine still";
+    el.stillTitle.textContent = state === "ready" ? "Ready" : "Keep the machine still";
     el.stillText.textContent = state === "ready"
-      ? "Press Start set whenever you are in position."
-      : state === "moving" ? "Waiting for the machine to settle…" : `Still for ${r.stillS.toFixed(1)} s…`;
+      ? "Start when you are in position."
+      : state === "moving" ? "Waiting for it to settle…" : `Still for ${r.stillS.toFixed(1)} s…`;
     el.readyHint.hidden = !snap.readyHint;
     el.setupMessage.textContent = snap.error || "";
     const hold = 1.5;
@@ -328,8 +317,8 @@ export class TrainView {
     const el = this.el;
     el.repCount.textContent = String(snap.live.count);
     el.repNote.textContent = snap.live.ready
-      ? (snap.live.method === "tilt" ? "Counts every swing of the arm; the pull from rest is dropped once the second rep shows the working level." : "Counts the first (setup) pull too; you can exclude it after the set.")
-      : "Waiting for the first still second…";
+      ? (snap.live.method === "tilt" ? "The pull from rest is not counted." : "Includes the setup pull; you can drop it after the set.")
+      : "Hold still for a second…";
     el.setConnLost.hidden = ctx.connected;
   }
 
@@ -339,21 +328,18 @@ export class TrainView {
     if (!r) return;
     const L = labelsFor(r.method);
     el.reviewCount.textContent = String(r.count);
-    el.reviewCountNote.textContent = r.edited
-      ? `reps (you edited it; detected ${r.detected})`
-      : `reps detected${r.includeSetup ? ` (${L.firstPull} included)` : r.flagged ? ` (${L.firstPull} excluded)` : ""}`;
-    el.confirmRepsButton.textContent = `Yes, ${r.count} ${r.count === 1 ? "rep" : "reps"}`;
+    el.reviewCountNote.textContent = r.edited ? `reps (edited, detected ${r.detected})` : (r.count === 1 ? "rep" : "reps");
+    el.confirmRepsButton.textContent = `Save ${r.count} ${r.count === 1 ? "rep" : "reps"}`;
     el.confirmRepsButton.disabled = r.saving;
     el.discardSetButton.disabled = r.saving;
     el.includeSetupRow.hidden = !r.flagged;
     el.includeSetupToggle.checked = r.includeSetup;
-    el.includeSetupNote.textContent = r.includeSetup
-      ? `Counting the first pull as a rep (${r.repsWithSetup} reps).`
-      : `${L.firstPullLong} and is not counted (${r.repsExcludingSetup} reps).`;
+    el.includeSetupLabel.textContent = `Count the ${L.firstPull}`;
+    el.includeSetupNote.textContent = r.includeSetup ? `${r.repsWithSetup} reps with it` : `${L.firstPullLong}.`;
     if (document.activeElement !== el.reviewMountSelect) el.reviewMountSelect.value = snap.mountChoice || "auto";
     el.reviewMountNote.textContent = snap.mountChoice === "auto"
-      ? `Auto chose: ${L.method === "tilt" ? "rotating arm (tilt angle)" : "cable stack (vertical movement)"}. Change it if the count looks wrong.`
-      : `Set to ${snap.mountChoice === "rotary" ? "rotating arm" : "cable stack"} for this exercise.`;
+      ? `Auto: ${L.method === "tilt" ? "rotating arm" : "cable stack"}`
+      : "Remembered for this machine";
     el.reviewMessage.textContent = snap.error || "";
     const warn = SUPPORT_WARNING[this.library.get(snap.exercise?.id)?.support] || "";
     el.supportWarning.textContent = warn;
@@ -369,10 +355,11 @@ export class TrainView {
       const all = allPulses(a);
       // chart shows every pulse; the setup pull is highlighted and labelled S when excluded
       el.reviewChart.innerHTML = pulseChartSvg(a.series, all, { includeSetup: r.includeSetup, unit: L.chartUnit });
+      el.reviewChartCaption.textContent = `${L.chartLabel}. Estimates.`;
       const m = a.metrics;
       el.reviewMetrics.innerHTML = [
         [L.speedName, `${fmt(m.meanPeakVelocity, L.speedDigits)} ${L.speedUnit}`],
-        [L.lossName, m.velocityLossPct === null ? "— (needs 4+ reps)" : `${fmt(m.velocityLossPct, 0)} %`],
+        [L.lossName, m.velocityLossPct === null ? "— (needs 4 reps)" : `${fmt(m.velocityLossPct, 0)} %`],
         ["Mean rep period", `${fmt(m.meanRepPeriodS, 1)} s`],
         [L.lenName, `${fmt(m.meanUpstrokeCm, 0)} ${L.lenUnit}${L.lenNote}`],
       ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
@@ -397,8 +384,8 @@ export class TrainView {
   #rest(snap, changed) {
     const el = this.el;
     const s = snap.lastSet;
-    if (s) el.restLast.textContent = setLabel(s);
-    el.nextSetButton.textContent = `Next set (set ${snap.sets.length + 1})`;
+    if (s) el.restLast.textContent = shortSetLabel(s);
+    el.nextSetButton.textContent = `Next set (${snap.sets.length + 1})`;
     if (changed) el.restClock.classList.remove("is-done");
     this.renderRest(snap);
   }
@@ -412,7 +399,7 @@ export class TrainView {
     el.restFill.style.width = `${(frac * 100).toFixed(0)}%`;
     const over = rest.remainingS === 0;
     el.restClock.classList.toggle("is-done", over && !rest.skipped);
-    el.restStatus.textContent = over ? (rest.skipped ? "Rest skipped." : "Rest over. Ready for the next set.") : "";
+    el.restStatus.textContent = over && !rest.skipped ? "Rest over." : "";
   }
 
   #summary(snap) {
@@ -425,17 +412,17 @@ export class TrainView {
     const el = this.el;
     el.resumeBanner.hidden = !pending;
     if (pending) {
-      el.resumeText.textContent = `${pending.completedSets} set${pending.completedSets === 1 ? "" : "s"} saved${pending.exerciseName ? ` · ${pending.exerciseName}, set ${pending.setNumber}` : ""} · started ${formatDateTime(pending.startedAt)}.`;
+      el.resumeText.textContent = `Started ${formatDateTime(pending.startedAt)}, ${pending.completedSets} set${pending.completedSets === 1 ? "" : "s"} saved${pending.exerciseName ? `, next: ${pending.exerciseName} set ${pending.setNumber}` : ""}.`;
     }
   }
 
   // ---- history ----------------------------------------------------------------
   renderWorkoutHistory(workouts, sets, { onDownload, onDelete, loadSamples, analyze }) {
     const root = this.el.workoutHistory;
-    this.el.historyCount.textContent = `${sets.length} ${sets.length === 1 ? "set" : "sets"} saved`;
+    this.el.historyCount.textContent = sets.length ? `${sets.length} ${sets.length === 1 ? "set" : "sets"}` : "";
     root.replaceChildren();
     if (!sets.length) {
-      root.innerHTML = '<div class="empty-history"><span class="empty-icon" aria-hidden="true">↗</span><strong>No workouts yet</strong><span>Your sets, readable names and CSV files will show up here.</span></div>';
+      root.innerHTML = '<p class="empty-history">No sets yet. Saved sets show up here with a CSV download.</p>';
       return;
     }
     const names = uniqueSetFileNames(sets);
@@ -462,8 +449,8 @@ export class TrainView {
       const wsets = byWorkout.get(w.id).sort((a, b) => a.setNumber - b.setNumber);
       const blockIds = w.blocks.length ? w.blocks.map((b) => b.id) : [...new Set(wsets.map((s) => s.blockId))];
       const head = document.createElement("p");
-      head.className = "eyebrow";
-      head.textContent = `WORKOUT · ${formatDateTime(w.startedAt)} · ${wsets.length} ${wsets.length === 1 ? "set" : "sets"}`;
+      head.className = "workout-head";
+      head.textContent = `${new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(w.startedAt))} · ${wsets.length} ${wsets.length === 1 ? "set" : "sets"}`;
       card.append(head);
       for (const blockId of blockIds) {
         const bsets = wsets.filter((s) => s.blockId === blockId);
@@ -482,15 +469,17 @@ export class TrainView {
     const d = document.createElement("details");
     d.className = "set-item";
     const sum = document.createElement("summary");
-    sum.textContent = setLabel(set);
+    sum.textContent = shortSetLabel(set);
     d.append(sum);
     const body = document.createElement("div");
     body.className = "set-body";
     const m = set.metrics || {};
+    const L = labelsFor(set);
+    const repsNote = set.repsSource === "user-edited" ? `edited, detected ${set.repsDetectedExcludingSetup}` : set.setupPullIncluded ? `${L.firstPull} counted` : "";
     body.innerHTML = `<dl class="metric-grid">
-      <div><dt>Reps</dt><dd>${set.repsConfirmed} <small>${set.repsSource === "user-edited" ? "edited" : "sensor-confirmed"}; detected ${set.repsDetectedExcludingSetup} / ${set.repsDetectedWithSetup} with ${labelsFor(set).firstPull}${set.setupPullIncluded ? `, ${labelsFor(set).firstPull} counted` : ""}</small></dd></div>
-      <div><dt>${labelsFor(set).speedName}</dt><dd>${fmt(m.meanPeakVelocity, labelsFor(set).speedDigits)} ${labelsFor(set).speedUnit}</dd></div>
-      <div><dt>${labelsFor(set).lossName}</dt><dd>${m.velocityLossPct === null || m.velocityLossPct === undefined ? "—" : `${fmt(m.velocityLossPct, 0)} %`}</dd></div>
+      <div><dt>Reps</dt><dd>${set.repsConfirmed}${repsNote ? ` <small>${repsNote}</small>` : ""}</dd></div>
+      <div><dt>${L.speedName}</dt><dd>${fmt(m.meanPeakVelocity, L.speedDigits)} ${L.speedUnit}</dd></div>
+      <div><dt>${L.lossName}</dt><dd>${m.velocityLossPct === null || m.velocityLossPct === undefined ? "—" : `${fmt(m.velocityLossPct, 0)} %`}</dd></div>
       <div><dt>Rep period</dt><dd>${fmt(m.meanRepPeriodS, 1)} s</dd></div>
       <div><dt>Rest before next</dt><dd>${set.restS === null || set.restS === undefined ? "—" : `${set.restS} s`}</dd></div></dl>
       ${set.note ? `<p class="muted">Note: ${esc(set.note)}</p>` : ""}
@@ -520,7 +509,7 @@ export class TrainView {
       const samples = await loadSamples(set.id);
       if (!samples?.length) return;
       const a = analyze(samples, { includeSetupPull: set.setupPullIncluded, mount: mountOfSet(set) });
-      body.querySelector(".history-chart").innerHTML = pulseChartSvg(a.series, allPulses(a), { includeSetup: set.setupPullIncluded, unit: labelsFor(set).chartUnit });
+      body.querySelector(".history-chart").innerHTML = pulseChartSvg(a.series, allPulses(a), { includeSetup: set.setupPullIncluded, unit: L.chartUnit });
     });
     return d;
   }

@@ -32,10 +32,13 @@ export function repsText(n) {
 
 /** "Seated cable row · Set 2 · 45 kg · 8 reps · 22 Nov 2026 14:05" (weight omitted when unknown). */
 export function setLabel(set) {
-  return [
-    set.exerciseName, `Set ${set.setNumber}`, hasWeight(set.weightKg) ? `${formatWeight(set.weightKg)} kg` : null,
-    repsText(set.repsConfirmed), formatDateTime(set.startedAt),
-  ].filter(Boolean).join(" · ");
+  return [set.exerciseName, shortSetLabel(set), formatDateTime(set.startedAt)].filter(Boolean).join(" · ");
+}
+
+/** "Set 2 · 40 kg · 8 reps": for places that already show the exercise and the date. */
+export function shortSetLabel(set) {
+  return [`Set ${set.setNumber}`, hasWeight(set.weightKg) ? `${formatWeight(set.weightKg)} kg` : null, repsText(set.repsConfirmed)]
+    .filter(Boolean).join(" · ");
 }
 
 function baseFileName(set) {

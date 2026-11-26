@@ -11,6 +11,9 @@
 //   -> accelerometer to low-power mode, any-motion interrupt on INT1 (push-pull, active high, latched) -> clear latch
 //   -> INT1 must read low -> arm GPIO3 (wake on HIGH) + 60 s timer -> deep sleep.
 //
+// Bench variant for the XIAO ESP32-S3 (selected automatically by the board): same pads D4/D5/D1/D2 = GPIO5/6/2/3, wake via EXT1.
+//   arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc firmware/tests/int_wake_test
+//   It tests the BMI160 configuration and the latch handling only; it does not validate the C3 GPIO wake path.
 // Build: arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3:CDCOnBoot=cdc firmware/tests/int_wake_test
 //   (CDCOnBoot=cdc so Serial is the USB port; without it nothing is printed). Compile-only here; uploading is the owner's call.
 // Note: the USB serial port disappears while the chip is in deep sleep and comes back on wake. The sketch therefore waits
@@ -22,7 +25,7 @@
 #include "esp_system.h"
 
 // ---- things to tune at the bench -------------------------------------------------------------------------------------
-static const uint32_t STILL_SECONDS       = 5;     // still for this long before sleeping
+static const uint32_t STILL_SECONDS       = 10;     // still for this long before sleeping
 static const uint32_t STILL_DELTA_MG      = 60;    // an accel change above this between two 20 ms reads is "motion"
 static const uint32_t TIMER_WAKE_S        = 60;    // fallback wake so a missed interrupt shows as cause TIMER
 static const uint32_t BOOT_SERIAL_WAIT_MS = 4000;  // wait for the USB serial port after (re)boot
@@ -34,10 +37,25 @@ static const uint8_t  LP_AVG_CODE         = 0x2;   // acc_bwp 0b010 = 2^2 = 4 av
 static const uint32_t ARM_SETTLE_MS       = 400;   // let the motion engine run a few samples (25 Hz -> 10 samples) before clearing
 
 // ---- pins -----------------------------------------------------------------------------------------------------------
+// Same XIAO pads on both boards (D4 = SDA, D5 = SCL, D1 = INT1, D2 = battery); only the GPIO numbers differ
+// (checked in the core's variants/XIAO_ESP32C3 and XIAO_ESP32S3 pins_arduino.h).
+#if CONFIG_IDF_TARGET_ESP32S3
+// BENCH VARIANT: XIAO ESP32-S3. Proves the BMI160 side only. The S3 has no GPIO deep-sleep wake (that is the C3 API);
+// it wakes through EXT1 (RTC GPIO0..21). A pass here does NOT prove the ESP32-C3 wake path.
+#define LIFTIQ_BOARD "XIAO ESP32-S3 (bench variant, EXT1 wake)"
+static const int PIN_SDA  = 5;   // D4
+static const int PIN_SCL  = 6;   // D5
+static const int PIN_INT1 = 2;   // D1, RTC GPIO (EXT1 wake)
+static const int PIN_BAT  = 3;   // D2
+#elif CONFIG_IDF_TARGET_ESP32C3
+#define LIFTIQ_BOARD "XIAO ESP32-C3 (target, GPIO deep-sleep wake)"
 static const int PIN_SDA  = 6;   // D4
 static const int PIN_SCL  = 7;   // D5
 static const int PIN_INT1 = 3;   // D1, ESP32-C3 deep-sleep wake pins are GPIO0..5 (SOC_GPIO_DEEP_SLEEP_WAKE_VALID_GPIO_MASK)
 static const int PIN_BAT  = 4;   // D2, ADC1_CH4
+#else
+#error "Select board XIAO_ESP32C3 (target) or XIAO_ESP32S3 (bench variant)"
+#endif
 
 // ---- BMI160 registers (datasheet section in comments) ------------------------------------------------------------------
 static const uint8_t BMI_ADDR        = 0x68;  // SAO = GND
@@ -103,6 +121,9 @@ static const char *causeName(esp_sleep_wakeup_cause_t c) {
     case ESP_SLEEP_WAKEUP_UNDEFINED: return "UNDEFINED (power-up / reset, not a wake)";
     case ESP_SLEEP_WAKEUP_TIMER: return "TIMER";
     case ESP_SLEEP_WAKEUP_GPIO: return "GPIO";
+#if CONFIG_IDF_TARGET_ESP32S3
+    case ESP_SLEEP_WAKEUP_EXT1: return "EXT1 (S3 equivalent of GPIO wake)";
+#endif
     default: return "OTHER";
   }
 }
@@ -116,6 +137,13 @@ static const char *resetName(esp_reset_reason_t r) {
     case ESP_RST_USB: return "USB";
     default: return "OTHER";
   }
+}
+static bool isPinWake(int c) {  // the wake source this sketch arms for INT1
+#if CONFIG_IDF_TARGET_ESP32S3
+  return c == ESP_SLEEP_WAKEUP_EXT1;
+#else
+  return c == ESP_SLEEP_WAKEUP_GPIO;
+#endif
 }
 static void decodeIntStatus(const uint8_t s[4]) {
   Serial.printf("  INT_STATUS[0..3] = %02X %02X %02X %02X  -> anym_int=%d", s[0], s[1], s[2], s[3], (s[0] >> 2) & 1);
@@ -133,7 +161,7 @@ static void printHistory() {
   for (uint32_t k = 0; k < n; k++) {
     const HistEntry &e = g_hist[(g_histCount - n + k) % HIST_N];
     Serial.printf("  %4u  %-6s     %02X           %02X     %u\n", (unsigned)e.boot,
-                  e.cause == ESP_SLEEP_WAKEUP_GPIO ? "GPIO" : e.cause == ESP_SLEEP_WAKEUP_TIMER ? "TIMER" : e.cause == 0 ? "-" : "OTHER",
+                  isPinWake(e.cause) ? "PIN" : e.cause == ESP_SLEEP_WAKEUP_TIMER ? "TIMER" : e.cause == 0 ? "-" : "OTHER",
                   e.intStatus0, e.intStatus2, (unsigned)e.sleptMs);
   }
 }
@@ -218,8 +246,13 @@ static bool armSensor() {
 
 static void goToSleep() {
   esp_sleep_enable_timer_wakeup((uint64_t)TIMER_WAKE_S * 1000000ULL);
+#if CONFIG_IDF_TARGET_ESP32S3
+  esp_err_t e = esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
+  Serial.printf("esp_sleep_enable_ext1_wakeup_io(GPIO%d, ANY_HIGH) -> %s; timer fallback %u s\n", PIN_INT1, e == ESP_OK ? "ESP_OK" : "ERROR", (unsigned)TIMER_WAKE_S);
+#else
   esp_err_t e = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_INT1, ESP_GPIO_WAKEUP_GPIO_HIGH);
   Serial.printf("esp_deep_sleep_enable_gpio_wakeup(GPIO%d, HIGH) -> %s; timer fallback %u s\n", PIN_INT1, e == ESP_OK ? "ESP_OK" : "ERROR", (unsigned)TIMER_WAKE_S);
+#endif
   if (e != ESP_OK) haltForever("wake source rejected, stopping");
   struct timeval tv;
   gettimeofday(&tv, nullptr);
@@ -240,17 +273,22 @@ void setup() {
   g_boot++;
   Serial.println();
   Serial.println("=== LiftIQ INT1 deep-sleep wake test ===");
+  Serial.println("board: " LIFTIQ_BOARD);
   Serial.printf("boot #%u   reset reason: %s   wake-up cause: %s (%d)\n", (unsigned)g_boot, resetName(esp_reset_reason()), causeName(cause), (int)cause);
   uint32_t sleptMs = 0;
-  if (cause == ESP_SLEEP_WAKEUP_GPIO || cause == ESP_SLEEP_WAKEUP_TIMER) {
+  if (isPinWake(cause) || cause == ESP_SLEEP_WAKEUP_TIMER) {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
     int64_t now = (int64_t)tv.tv_sec * 1000000LL + tv.tv_usec;
     sleptMs = (uint32_t)((now - g_sleepStartUs) / 1000);
     Serial.printf("time slept ~%u ms (RTC-backed gettimeofday, internal RC clock: estimated, +-few %%)\n", (unsigned)sleptMs);
   }
-  if (cause == ESP_SLEEP_WAKEUP_GPIO) {
+  if (isPinWake(cause)) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    Serial.printf("EXT1 wake status mask = 0x%llX (expect bit %d set)\n", (unsigned long long)esp_sleep_get_ext1_wakeup_status(), PIN_INT1);
+#else
     Serial.printf("GPIO wake status mask = 0x%llX (expect bit %d set)\n", (unsigned long long)esp_sleep_get_gpio_wakeup_status(), PIN_INT1);
+#endif
   }
 
   uint32_t mv = analogReadMilliVolts(PIN_BAT);

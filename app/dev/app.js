@@ -119,7 +119,7 @@ function handleDisconnect() {
 }
 
 function render(snap = machine.snapshot()) {
-  views.render(snap, { sensorName: sensorDisplayName(), database: Boolean(storage), connectionPending });
+  views.render(snap, { sensorName: sensorDisplayName(), connectionPending });
   wakeLock.setWanted(snap.state === STATES.RECORDING || snap.state === STATES.PAUSED || rawMachine.busy || workout?.phase === PHASES.REST);
   renderTrain();
   views.renderLab(rawMachine.snapshot(), liveSetActive());
@@ -166,10 +166,9 @@ async function connectSensor() {
     rawMachine.bleConnected();
     void ble.readRawStatus().then((chunk) => rawMachine.onChunk(chunk)).catch(() => {});
     try {
-      await applyRepThresholds();
+      await ble.sendThresholds(sensorSettings.thresholds);
     } catch (error) {
-      elements.settingsMessage.textContent = "Could not sync thresholds to the sensor.";
-      views.showError(`Connected, but rep thresholds were not applied: ${error.message}`);
+      views.showError(`Connected, but the firmware thresholds were not sent: ${error.message}`);
     }
   } catch (error) {
     if (error.name !== "NotFoundError") views.showError(`Could not connect: ${error.message}`);
@@ -202,15 +201,6 @@ function loadSensorSettings() {
   elements.restThreshold.value = sensorSettings.thresholds.rest;
 }
 
-async function applyRepThresholds() {
-  if (!ble.isConnected()) {
-    elements.settingsMessage.textContent = "Saved on this device. Thresholds will sync when connected.";
-    return;
-  }
-  await ble.sendThresholds(sensorSettings.thresholds);
-  elements.settingsMessage.textContent = `Thresholds sent to ${sensorDisplayName()}.`;
-}
-
 async function saveSensorSettings(event) {
   event.preventDefault();
   const thresholds = {
@@ -222,15 +212,11 @@ async function saveSensorSettings(event) {
     const command = encodeRepThresholds(thresholds);
     sensorSettings = { customName: elements.customSensorName.value.trim(), thresholds };
     try { localStorage.setItem(SENSOR_SETTINGS_KEY, JSON.stringify(sensorSettings)); } catch { /* ignore */ }
-    if (ble.isConnected()) {
-      await ble.write(command);
-      elements.settingsMessage.textContent = `Settings saved and sent to ${sensorDisplayName()}.`;
-    } else {
-      elements.settingsMessage.textContent = "Settings saved on this device and will sync when connected.";
-    }
+    if (ble.isConnected()) await ble.write(command);
+    elements.settingsMessage.textContent = "Saved.";
     render();
   } catch (error) {
-    views.showError(`Could not save or apply sensor settings: ${error.message}`);
+    views.showError(`Could not save the sensor settings: ${error.message}`);
   }
 }
 
@@ -265,7 +251,7 @@ async function downloadSet(set, fileName) {
 }
 
 function deleteSet(set, anchor) {
-  inlineConfirm(anchor, "Really delete this set and its samples?", () => void doDeleteSet(set));
+  inlineConfirm(anchor, "Delete this set and its data?", () => void doDeleteSet(set));
 }
 
 async function doDeleteSet(set) {
@@ -315,7 +301,7 @@ async function refreshHistory() {
     });
     views.renderHistory(await storage.getAll(), {
       onDownload: downloadCsv,
-      onDelete: (saved, anchor) => inlineConfirm(anchor, "Really delete this older set?", async () => {
+      onDelete: (saved, anchor) => inlineConfirm(anchor, "Delete this set?", async () => {
         try {
           await storage.delete(saved.id);
           await refreshHistory();
@@ -360,6 +346,9 @@ function renderPicker() {
   trainView.setLibrary(library);
   trainView.setMedia({ enabled: mediaEnabled, sha: datasetMeta?.sha ?? null });
   trainView.setExercises(list, lastByCache, { recent });
+  const name = query.trim().replace(/\s+/g, " ").slice(0, 60);
+  const known = library.some((e) => e.name.toLowerCase() === name.toLowerCase());
+  trainView.setNewMachine(name && !known ? name : "");
   $("filterSummary").textContent = [picker.bodyPart, picker.target, picker.equipment].filter(Boolean).join(" · ");
 }
 
@@ -428,9 +417,11 @@ elements.sensorSettingsForm.addEventListener("submit", (event) => void saveSenso
 
 // ---- train events -------------------------------------------------------------------
 const num = (id) => ($(id).value === "" ? null : Number($(id).value));
-const toggleConnection = () => { if (ble.isConnected()) ble.disconnect(); else void connectSensor(); };
-for (const id of ["homeConnectButton", "readyConnectButton", "connPanelButton"]) $(id).addEventListener("click", toggleConnection);
+$("readyConnectButton").addEventListener("click", () => { if (!ble.isConnected()) void connectSensor(); });
+elements.connPanelButton.addEventListener("click", () => ble.disconnect());
+// Header status: connects when no sensor is connected, otherwise opens the small panel with Disconnect.
 elements.sensorStatus.addEventListener("click", () => {
+  if (!ble.isConnected()) { if (!connectionPending) void connectSensor(); return; }
   const open = elements.connPanel.hidden;
   elements.connPanel.hidden = !open;
   elements.sensorStatus.setAttribute("aria-expanded", String(open));
@@ -478,23 +469,21 @@ function pickMachine(event) {
 }
 $("exerciseList").addEventListener("click", pickMachine);
 $("recentList").addEventListener("click", pickMachine);
-$("customExerciseForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
+$("addCustomButton").addEventListener("click", async () => {
   restAlert.prime();
-  const ok = await workout.selectCustom($("customExerciseName").value, "", [...customExercises, ...seedList]);
-  if (ok) $("customExerciseName").value = "";
+  const ok = await workout.selectCustom($("addCustomButton").dataset.name, "", [...customExercises, ...seedList]);
+  if (ok) { $("exerciseSearch").value = ""; renderPicker(); }
 });
 $("renameExerciseButton").addEventListener("click", () => void workout.renameExercise($("exerciseNameEdit").value));
 $("weightMinus").addEventListener("click", () => workout.stepWeight(-1));
 $("weightPlus").addEventListener("click", () => workout.stepWeight(1));
 $("weightInput").addEventListener("input", () => workout.setWeight(num("weightInput")));
-$("weightUnknownButton").addEventListener("click", () => { $("weightInput").value = ""; workout.setWeight(null); });
 $("setNote").addEventListener("input", () => workout.setNote($("setNote").value));
 $("continueButton").addEventListener("click", () => workout.continueToReady());
-for (const id of ["changeMachineButton1", "changeMachineButton2", "changeMachineButton3"]) $(id).addEventListener("click", () => void workout.changeMachine());
+$("changeMachineButton").addEventListener("click", () => void workout.changeMachine());
 $("removeMachineButton").addEventListener("click", () => {
   const exercise = workout.exercise;
-  inlineConfirm($("removeMachineButton"), `Remove "${exercise.name}" and its photo from your list?`, async () => {
+  inlineConfirm($("removeMachineButton"), `Remove "${exercise.name}" and its photo from your machines?`, async () => {
     await photos?.remove(exercise.id).catch(() => {});
     await workout.deleteCustomExercise(exercise.id);
     await workout.changeMachine();
@@ -596,14 +585,17 @@ elements.trainSettingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const settings = workout.updateSettings({ restS: elements.restSetting.valueAsNumber, stepKg: elements.stepSetting.valueAsNumber });
   try { localStorage.setItem(TRAIN_SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
-  elements.trainSettingsMessage.textContent = `Saved: rest ${settings.restS} s, weight step ${settings.stepKg} kg.`;
+  elements.trainSettingsMessage.textContent = `Saved: rest ${settings.restS} s, step ${settings.stepKg} kg.`;
 });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { workout?.tick(); renderTrain(); } });
 
-// developer tools (Lab + debug): hidden unless switched on under Sensor
+// developer tools (Lab, live signal, firmware calibration and thresholds, debug): hidden unless switched on under Sensor
 function applyDevTools(enabled) {
   elements.devToolsToggle.checked = enabled;
   elements.devTools.hidden = !enabled;
+  elements.signalSection.hidden = !enabled;
+  elements.thresholdFields.hidden = !enabled;
+  if (enabled) chart.schedule();
   if (!enabled && !elements.labPage.hidden) views.showPage("sensor");
 }
 elements.devToolsToggle.addEventListener("change", () => applyDevTools(setDevToolsEnabled(elements.devToolsToggle.checked)));
@@ -631,11 +623,11 @@ loadSensorSettings();
 
 if (!window.isSecureContext) {
   elements.browserNotice.hidden = false;
-  elements.browserNotice.textContent = "For Bluetooth and install support, open this app from an HTTPS address (not a local file).";
+  elements.browserNotice.textContent = "Open this app over HTTPS (not as a local file) for Bluetooth and install support.";
 }
 if (!BleClient.isSupported()) {
   elements.browserNotice.hidden = false;
-  elements.browserNotice.textContent = "Bluetooth pairing is supported in Chrome on Android. iPhone browsers do not currently provide Web Bluetooth.";
+  elements.browserNotice.textContent = "This browser has no Web Bluetooth. Use Chrome on Android or a computer; iPhone browsers do not support it.";
 }
 
 try {
@@ -643,8 +635,8 @@ try {
   try {
     const persistent = await requestPersistentStorage();
     elements.storageNote.textContent = persistent
-      ? "App storage is protected from automatic cleanup. Clearing browser/site data can still delete it."
-      : "Saved on this device, but browser storage may be cleared. Download CSV backups to keep a separate copy.";
+      ? "Stored on this device and protected from automatic cleanup. Clearing site data still deletes it."
+      : "Stored on this device. The browser may clear it, so download CSV backups of sets you want to keep.";
   } catch (error) {
     views.showError(`Could not check local storage retention: ${error.message}`);
   }
@@ -697,6 +689,8 @@ workout.subscribe((snap) => {
     if (key === "ready") chart.schedule();
   }
   document.body.dataset.stage = key;
+  // Starting a new workout replaces the stored unfinished one, so the resume banner no longer applies.
+  if (pendingWorkout && snap.phase !== PHASES.HOME) { pendingWorkout = null; trainView.renderResume(null); }
   if (snap.phase !== lastWorkoutPhase) {
     if (snap.phase === PHASES.HOME) void refreshHome();
     if ([PHASES.REST, PHASES.SUMMARY].includes(snap.phase)) void refreshHistory();

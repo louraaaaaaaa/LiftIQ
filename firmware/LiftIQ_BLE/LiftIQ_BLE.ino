@@ -18,6 +18,12 @@
 // (see tools/ble/check_protocol_serial.py). Does not change BLE behaviour.
 #define DEBUG_PROTOCOL_SELFTEST 0
 
+// Deep-sleep power saving (docs/DEVELOPMENT.md, "Motion wake"): 1 = after a wake the sensor advertises for
+// WAKE_CONNECT_WAIT_S seconds and sleeps again if nothing connects; after the app disconnects it sleeps once it has
+// been still. A shake (BMI160 any-motion on INT1) wakes it. 0 = always on (the behaviour before s0.4).
+// A sleeping sensor cannot be found by the app: shake it first. Deep sleep also drops the USB serial port.
+#define POWER_SLEEP 1
+
 #include <Wire.h>
 #include <DFRobot_BMI160.h>
 #include <BLEDevice.h>
@@ -25,6 +31,7 @@
 #include <BLE2902.h>
 #include <esp_mac.h>   // esp_read_mac / ESP_MAC_BT
 #include <esp_heap_caps.h>
+#include <esp_sleep.h>
 #include "protocol_v1.h"   // pure v1 packet encoders (host-tested in tests/compat)
 #if DEBUG_PROTOCOL_SELFTEST
 #include "protocol_v1_selftest_vectors.h"
@@ -34,9 +41,18 @@
 enum LiftPhase { IDLE = 0, CONCENTRIC = 1, ECCENTRIC = 2 };
 
 // --- HARDWARE CONFIGURATION ---
+// Same XIAO pads on both supported boards (D4 = SDA, D5 = SCL, D2 = battery sense, D1 = BMI160 INT1).
+#if CONFIG_IDF_TARGET_ESP32S3
+const int PIN_SDA = 5;      // D4
+const int PIN_SCL = 6;      // D5
+const int PIN_BATTERY = 3;  // D2 / GPIO3 (ADC1)
+const int PIN_BMI_INT1 = 2; // D1 / GPIO2, RTC GPIO (EXT1 wake)
+#else
 const int PIN_SDA = 6;
 const int PIN_SCL = 7;
 const int PIN_BATTERY = 4;  // D2 / GPIO4 / ADC1_CH4, jumpered from the D3 divider midpoint
+const int PIN_BMI_INT1 = 3; // D1 / GPIO3, deep-sleep wake pin (GPIO0..5 on the ESP32-C3)
+#endif
 const uint8_t BATTERY_ADC_SAMPLES = 16;
 const int8_t BMI160_I2C = 0x68;
 const float BATTERY_DIVIDER_RATIO = 2.0f;
@@ -63,7 +79,7 @@ const int16_t ACCEL_CLIP_RAW = 32000;      // raw |axis| at/above this counts as
 const uint32_t I2C_CLOCK_HZ = 400000;
 
 // --- RESEARCH CAPTURE (raw 6-axis recording into RAM, uploaded after the set) ---
-#define FW_VERSION "liftiq-fw s0.3"   // max 16 chars (INFO characteristic)
+#define FW_VERSION "liftiq-fw s0.4"   // max 16 chars (INFO characteristic)
 #define RAW_CHARACTERISTIC_UUID "5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f001"
 // Read-only INFO characteristic (protocol_v1.h encodeInfoV1): protocol version, capabilities, firmware string.
 #define INFO_CHARACTERISTIC_UUID "5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f002"
@@ -960,13 +976,155 @@ void protocolSelfTest() {
 }
 #endif
 
+// ======================= MOTION WAKE / DEEP SLEEP =======================
+// Register values verified in hardware/datasheets/BMI160.pdf and bench-tested sketch firmware/tests/int_wake_test.
+const uint32_t WAKE_CONNECT_WAIT_S = 15;     // after a wake or power-up: wait this long for a BLE connection, else sleep
+const uint32_t DISCONNECT_GRACE_S = 10;      // after the app disconnects: stay advertising this long (quick reconnect), then sleep
+const uint32_t SLEEP_STILL_S = 3;            // the sensor must also have been still this long before it sleeps
+const uint32_t SLEEP_STILL_DELTA_MG = 60;    // a change above this between two samples counts as motion
+const uint32_t SLEEP_TIMER_WAKE_S = 0;       // optional timer wake while asleep (0 = off; the bench sketch used 60 s)
+const uint8_t BMI160_REG_INT_EN0 = 0x50;     // bits 2..0 int_anymo_z/y/x_en
+const uint8_t BMI160_REG_INT_OUT = 0x53;     // 0x0A = INT1 output enabled, push-pull, active high, level
+const uint8_t BMI160_REG_INT_LATCH = 0x54;   // 0x0F = latched
+const uint8_t BMI160_REG_INT_MAP0 = 0x55;    // bit 2 = any-motion -> INT1
+const uint8_t BMI160_REG_INT_MOTION0 = 0x5F; // int_anym_dur
+const uint8_t BMI160_REG_INT_MOTION1 = 0x60; // int_anym_th (x 3.91 mg at +/-2 g)
+const uint8_t BMI160_REG_INT_STATUS0 = 0x1C;
+const uint8_t BMI160_REG_CMD = 0x7E;
+const uint8_t WAKE_ANYMOTION_TH = 0x14;      // ~78 mg slope; worked on the bench sketch default, tune there first
+const uint8_t WAKE_ANYMOTION_DUR = 0;
+const uint8_t WAKE_LP_ACC_CONF = 0xA6;       // acc_us=1 (undersampling), 4 averaged samples, 25 Hz: required for low power
+#if POWER_SLEEP
+bool powerPrevConnected = false;
+bool powerEverConnected = false;
+unsigned long powerWindowStartMs = 0;     // advertising window start (setup end) or last disconnect
+unsigned long powerLastMotionMs = 0;
+int16_t powerPrevRaw[3] = {0, 0, 0};
+bool powerHavePrev = false;
+uint32_t powerWakeCount = 0;
+
+// Called with every live accelerometer sample: records the time of the last movement.
+void powerNoteSample(const int16_t raw[3], unsigned long nowMs) {
+  const int32_t limit = (int32_t)(SLEEP_STILL_DELTA_MG * (ACCEL_SENSITIVITY_LSB_PER_G / 1000.0f));
+  if (powerHavePrev &&
+      (abs(raw[0] - powerPrevRaw[0]) > limit || abs(raw[1] - powerPrevRaw[1]) > limit || abs(raw[2] - powerPrevRaw[2]) > limit)) {
+    powerLastMotionMs = nowMs;
+  }
+  for (uint8_t i = 0; i < 3; i++) powerPrevRaw[i] = raw[i];
+  powerHavePrev = true;
+}
+
+static bool imuWriteSlow(uint8_t reg, uint8_t value) {   // datasheet 2.2.1: ~400 us between writes in low-power mode
+  const bool ok = imuWriteReg(reg, value);
+  delayMicroseconds(600);
+  return ok;
+}
+
+// Soft-resets the BMI160, puts the accelerometer in low-power mode with any-motion on INT1 (latched) and checks that
+// INT1 reads low. Returns false if it is not safe to sleep. The live configuration is destroyed by the soft reset, so
+// the caller restarts the chip on failure.
+bool armMotionWake() {
+  imuWriteSlow(BMI160_REG_CMD, 0xB6);               // soft reset (PMU time + 300 us)
+  delay(50);
+  imuWriteSlow(BMI160_REG_CMD, 0x11);               // accelerometer normal mode while configuring
+  delay(20);
+  imuWriteSlow(BMI160_REG_ACC_RANGE, 0x03);         // +/-2 g
+  imuWriteSlow(BMI160_REG_ACC_CONF, BMI160_ACC_CONF_VALUE);
+  imuWriteSlow(BMI160_REG_INT_MOTION0, WAKE_ANYMOTION_DUR & 0x03);
+  imuWriteSlow(BMI160_REG_INT_MOTION1, WAKE_ANYMOTION_TH);
+  imuWriteSlow(BMI160_REG_INT_MAP0, 0x04);
+  imuWriteSlow(BMI160_REG_INT_OUT, 0x0A);
+  imuWriteSlow(BMI160_REG_INT_LATCH, 0x0F);
+  imuWriteSlow(BMI160_REG_INT_EN0, 0x00);
+  imuWriteSlow(BMI160_REG_ACC_CONF, WAKE_LP_ACC_CONF);
+  imuWriteSlow(BMI160_REG_CMD, 0x12);               // accelerometer low power
+  delay(20);
+  imuWriteSlow(BMI160_REG_INT_EN0, 0x07);           // any-motion on x, y, z (written last)
+  delay(400);                                       // let the motion engine run a few samples
+  uint8_t pmu = 0xFF;
+  imuReadRegs(BMI160_REG_PMU_STATUS, &pmu, 1);
+  if (((pmu >> 4) & 3) != 2) {
+    Serial.printf("[SLEEP] accelerometer not in low-power mode (PMU_STATUS=0x%02X), not sleeping\n", pmu);
+    return false;
+  }
+  pinMode(PIN_BMI_INT1, INPUT);
+  for (int attempt = 0; attempt < 5; attempt++) {
+    imuWriteSlow(BMI160_REG_CMD, 0xB1);             // clear the latch and the INT1 pin
+    delay(30);
+    if (digitalRead(PIN_BMI_INT1) == 0) return true;
+    delay(200);
+  }
+  Serial.println("[SLEEP] INT1 stays high after 5 clears, not sleeping");
+  return false;
+}
+
+void enterDeepSleep() {   // does not return (no [[noreturn]]: the Arduino auto-prototype breaks on it)
+  Serial.println("[SLEEP] preparing deep sleep...");
+  BLEDevice::getAdvertising()->stop();
+  if (!armMotionWake()) {
+    Serial.println("[SLEEP] restarting to restore normal operation");
+    Serial.flush();
+    delay(100);
+    esp_restart();
+  }
+#if CONFIG_IDF_TARGET_ESP32S3
+  esp_err_t e = esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_BMI_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
+#else
+  esp_err_t e = esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BMI_INT1, ESP_GPIO_WAKEUP_GPIO_HIGH);
+#endif
+  if (e != ESP_OK) {
+    Serial.println("[SLEEP] wake source rejected, restarting");
+    delay(100);
+    esp_restart();
+  }
+  if (SLEEP_TIMER_WAKE_S > 0) esp_sleep_enable_timer_wakeup((uint64_t)SLEEP_TIMER_WAKE_S * 1000000ULL);
+  Serial.println("[SLEEP] going to deep sleep. Shake the sensor to wake it.");
+  Serial.flush();
+  delay(100);
+  esp_deep_sleep_start();
+  for (;;) {}   // not reached
+}
+
+// Decides when to sleep. Never sleeps while connected, calibrating or capturing.
+void powerService(unsigned long now) {
+  const bool connected = deviceConnected;
+  if (connected && !powerPrevConnected) powerEverConnected = true;
+  if (!connected && powerPrevConnected) powerWindowStartMs = now;   // grace period starts at the disconnect
+  powerPrevConnected = connected;
+  if (connected || calibrationActive || rawFastPolling()) return;
+  const uint32_t waitS = powerEverConnected ? DISCONNECT_GRACE_S : WAKE_CONNECT_WAIT_S;
+  if (now - powerWindowStartMs < waitS * 1000UL) return;
+  if (now - powerLastMotionMs < SLEEP_STILL_S * 1000UL) return;
+  enterDeepSleep();
+}
+#endif  // POWER_SLEEP
+
 void setup() {
   Serial.begin(115200);
+#if POWER_SLEEP
+  const esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
+  // After a motion wake nobody is watching the serial port: do not delay advertising by up to 3 s.
+  if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) {
+    while (!Serial && millis() < 3000); // Wait up to 3 sec for Serial Monitor
+  }
+#else
   while (!Serial && millis() < 3000); // Wait up to 3 sec for Serial Monitor
+#endif
 
   Serial.println("\n=== LiftIQ / openGym Firmware Booting ===");
+#if POWER_SLEEP
+  Serial.printf("[POWER] wake cause %d (0 = power-up/reset, 4 = timer, 5 = EXT1, 7 = GPIO)\n", (int)wakeCause);
+#endif
 
   Wire.begin(PIN_SDA, PIN_SCL);
+#if POWER_SLEEP
+  if (wakeCause != ESP_SLEEP_WAKEUP_UNDEFINED) {   // what woke us, read before the library resets the chip
+    uint8_t st = 0xFF;
+    if (imuReadRegs(BMI160_REG_INT_STATUS0, &st, 1)) {
+      Serial.printf("[POWER] BMI160 INT_STATUS[0]=0x%02X (bit 2 = any-motion)\n", st);
+    }
+  }
+#endif
 
   // Battery pin: plain input (no pull-up/down). The D3 pad it is jumpered from is never configured.
   pinMode(PIN_BATTERY, INPUT);
@@ -974,10 +1132,10 @@ void setup() {
   (void)analogRead(PIN_BATTERY);
   analogSetPinAttenuation(PIN_BATTERY, ADC_11db);
   batteryVoltageMillivolts = readBatteryMillivolts(batteryDividerMillivolts);
-  Serial.printf("[BATTERY] boot: pin D2/GPIO4=%u mV, estimated cell=%u mV\n",
-                (unsigned)batteryDividerMillivolts, (unsigned)batteryVoltageMillivolts);
+  Serial.printf("[BATTERY] boot: pin D2/GPIO%d=%u mV, estimated cell=%u mV\n",
+                PIN_BATTERY, (unsigned)batteryDividerMillivolts, (unsigned)batteryVoltageMillivolts);
   if (batteryDividerMillivolts == 0) {
-    Serial.println("[BATTERY] WARNING: 0 mV on D2/GPIO4 - D3->D2 jumper missing, no LiPo attached, or USB only.");
+    Serial.println("[BATTERY] WARNING: 0 mV on the D2 battery pin - D3->D2 jumper missing (C3), no LiPo attached, or USB only.");
   }
   lastBatteryReadTime = millis();
 
@@ -1075,6 +1233,12 @@ void setup() {
   Serial.println("=========================================================================");
 #endif
   lastSampleTime = millis();
+#if POWER_SLEEP
+  powerWindowStartMs = millis();   // the "wait for a connection" window starts when advertising does
+  powerLastMotionMs = millis();    // the shake that woke us counts as motion
+  Serial.printf("[POWER] waiting %u s for a BLE connection, then sleeping if none (still for %u s)\n",
+                (unsigned)WAKE_CONNECT_WAIT_S, (unsigned)SLEEP_STILL_S);
+#endif
 #if DEBUG_DIAG
   lastDiagTime = millis();
 #endif
@@ -1125,6 +1289,10 @@ void loop() {
     }
     return;
   }
+#if POWER_SLEEP
+  powerNoteSample(raw, currentTime);
+  powerService(currentTime);
+#endif
   liveCounter++;
   const bool notifySlot = (liveCounter % NOTIFY_EVERY_N_SAMPLES) == 0;
 

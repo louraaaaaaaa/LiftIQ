@@ -20,7 +20,7 @@ export class WakeLockManager {
   async #acquire() {
     if (this.lock) return;
     if (!("wakeLock" in navigator)) {
-      this.onUnavailable("This browser cannot keep the screen awake — keep it on manually.");
+      this.onUnavailable("This browser cannot keep the screen on. Keep it awake yourself.");
       return;
     }
     try {
@@ -33,7 +33,7 @@ export class WakeLockManager {
       lock.addEventListener("release", () => { if (this.lock === lock) this.lock = null; });
     } catch (error) {
       this.lock = null;
-      this.onUnavailable("The screen could not be kept awake — keep it on manually.");
+      this.onUnavailable("Could not keep the screen on. Keep it awake yourself.");
     }
   }
 

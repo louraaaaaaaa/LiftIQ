@@ -61,6 +61,10 @@ Status words: `DONE` implemented and verified as far as possible without hardwar
 - **Rotating mounts (found 2026-11-23, gym session `data/recordings/app-sessions/23-11-2026/`)**: on the lat pulldown and the T-bar row the sensor rotates with the arm instead of travelling vertically, so the live pulse counter found 0-1 reps in all 14 sets and the firmware count was 0 everywhere. Seated row (cable stack) still works (5 of 6 sets: detected minus setup pull equals the entered count). A tilt-angle counter (`tools/livesets/analyze_tilt_sets.py`) finds one clean excursion per rep on the rotating machines, but whether the first pull (from rest) counts as a rep is ambiguous against the entered numbers. Plan: [`TILT_COUNTER_PLAN.md`](TILT_COUNTER_PLAN.md) (T1-T4 done in the dev app; D1 decided: the pull from rest never counts).
 - The first-test findings of 2026-11-20 (calibration desync, battery 0 mV, +/-2 g clipping, 27 Hz rate) are all closed; the notes are in the history (Part 6).
 
+## Motion wake / deep sleep (firmware s0.4, compile-only so far)
+
+`POWER_SLEEP` (top of `LiftIQ_BLE.ino`, default 1): shake -> wakes, advertises 30 s (`WAKE_CONNECT_WAIT_S`), sleeps if no connection; app disconnect -> 10 s grace (`DISCONNECT_GRACE_S`) -> sleep once still for 3 s. Supports XIAO ESP32-C3 (GPIO wake, INT1 on D1/GPIO3) and XIAO ESP32-S3 (EXT1, D1/GPIO2). Bench-test the wake first with `firmware/tests/int_wake_test`. Debugging over USB: deep sleep drops the serial port, so use `POWER_SLEEP 0` or keep shaking. Compile both: `--fqbn esp32:esp32:XIAO_ESP32C3` and `XIAO_ESP32S3`. Entry in `CHANGELOG.md` (2026-11-25).
+
 ## Compiling the firmware (re-run after every firmware change)
 
 ```
