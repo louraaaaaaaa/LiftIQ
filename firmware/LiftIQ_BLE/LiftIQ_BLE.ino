@@ -977,7 +977,8 @@ void protocolSelfTest() {
 #endif
 
 // ======================= MOTION WAKE / DEEP SLEEP =======================
-// Register values verified in hardware/datasheets/BMI160.pdf and bench-tested sketch firmware/tests/int_wake_test.
+// Register values checked in hardware/datasheets/BMI160.pdf; same sequence as the bench sketch firmware/tests/int_wake_test
+// (tune the threshold and duration there first: neither has run on hardware yet).
 const uint32_t WAKE_CONNECT_WAIT_S = 15;     // after a wake or power-up: wait this long for a BLE connection, else sleep
 const uint32_t DISCONNECT_GRACE_S = 10;      // after the app disconnects: stay advertising this long (quick reconnect), then sleep
 const uint32_t SLEEP_STILL_S = 3;            // the sensor must also have been still this long before it sleeps
@@ -991,8 +992,8 @@ const uint8_t BMI160_REG_INT_MOTION0 = 0x5F; // int_anym_dur
 const uint8_t BMI160_REG_INT_MOTION1 = 0x60; // int_anym_th (x 3.91 mg at +/-2 g)
 const uint8_t BMI160_REG_INT_STATUS0 = 0x1C;
 const uint8_t BMI160_REG_CMD = 0x7E;
-const uint8_t WAKE_ANYMOTION_TH = 0x14;      // ~78 mg slope; worked on the bench sketch default, tune there first
-const uint8_t WAKE_ANYMOTION_DUR = 0;
+const uint8_t WAKE_ANYMOTION_TH = 0x28;      // slope threshold, x 3.91 mg at +/-2 g: 0x28 = 40 -> ~156 mg
+const uint8_t WAKE_ANYMOTION_DUR = 0x03;     // 2-bit field (max 3): wake after DUR+1 samples above TH; 3 -> 4 samples = 160 ms at 25 Hz
 const uint8_t WAKE_LP_ACC_CONF = 0xA6;       // acc_us=1 (undersampling), 4 averaged samples, 25 Hz: required for low power
 #if POWER_SLEEP
 bool powerPrevConnected = false;

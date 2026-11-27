@@ -63,7 +63,7 @@ Status words: `DONE` implemented and verified as far as possible without hardwar
 
 ## Motion wake / deep sleep (firmware s0.4, compile-only so far)
 
-`POWER_SLEEP` (top of `LiftIQ_BLE.ino`, default 1): shake -> wakes, advertises 30 s (`WAKE_CONNECT_WAIT_S`), sleeps if no connection; app disconnect -> 10 s grace (`DISCONNECT_GRACE_S`) -> sleep once still for 3 s. Supports XIAO ESP32-C3 (GPIO wake, INT1 on D1/GPIO3) and XIAO ESP32-S3 (EXT1, D1/GPIO2). Bench-test the wake first with `firmware/tests/int_wake_test`. Debugging over USB: deep sleep drops the serial port, so use `POWER_SLEEP 0` or keep shaking. Compile both: `--fqbn esp32:esp32:XIAO_ESP32C3` and `XIAO_ESP32S3`. Entry in `CHANGELOG.md` (2026-11-25).
+`POWER_SLEEP` (top of `LiftIQ_BLE.ino`, default 1): shake -> wakes, advertises 15 s (`WAKE_CONNECT_WAIT_S`), sleeps if no connection; app disconnect -> 10 s grace (`DISCONNECT_GRACE_S`) -> sleep once still for 3 s. Supports XIAO ESP32-C3 (GPIO wake, INT1 on D1/GPIO3) and XIAO ESP32-S3 (EXT1, D1/GPIO2). Bench-test the wake first with `firmware/tests/int_wake_test`. Debugging over USB: deep sleep drops the serial port, so use `POWER_SLEEP 0` or keep shaking. Compile both: `--fqbn esp32:esp32:XIAO_ESP32C3` and `XIAO_ESP32S3`. Entry in `CHANGELOG.md` (2026-11-25).
 
 ## Compiling the firmware (re-run after every firmware change)
 
