@@ -33,7 +33,7 @@ openGym app is being studied. Prototype hardware is built and working; this disc
 | MCU board | Seeed Studio XIAO ESP32-C3 (single-core RISC-V, BLE 5, Wi-Fi unused, USB-C, built-in LiPo charger). Arduino-ESP32 core 3.3.12 (NimBLE-based BLE) |
 | IMU | GY-BMI160 breakout (Bosch BMI160: 3-axis accel + 3-axis gyro), I2C address 0x68 (SDO to GND), CS tied to 3V3. INT1/INT2 not connected. Configured: accel ±8 g, gyro ±1000 dps, 100 Hz live loop (50 Hz BLE notifications), 200 Hz in "raw capture" mode, I2C at 400 kHz |
 | Battery | single-cell LiPo, 330 mAh, charged through the XIAO's USB-C charger. Capacity/connector details beyond that: ask the owner |
-| Custom PCB | one prototype board carries the IMU breakout, the battery divider and the XIAO. Only the Gerber/drill export and a FlatCAM milling project are in the repo (`hardware/pcb/v1/`) — **no schematic/KiCad project is in the repo; ask the owner for it or for photos**. The Gerbers have never been verified against the XIAO footprint |
+| Custom PCB | one prototype board carries the IMU breakout, the battery divider and the XIAO. Only the Gerber/drill export and a FlatCAM milling project are in the repo (`hardware/v1/`) — **no schematic/KiCad project is in the repo; ask the owner for it or for photos**. The Gerbers have never been verified against the XIAO footprint |
 | Battery sense | 47 kΩ / 47 kΩ divider from LiPo+ with 100 nF to ground; midpoint read by the ADC (ratio 2:1) |
 | Mounting | a magnet on the sensor holds it to the steel plate of the stack. Magnet size/strength/enclosure: **unknown, ask the owner** |
 | Not present | power switch (unconfirmed — ask), fuel gauge, display (an SSD1306 and button/LED are listed in the BOM as TBD but no firmware uses them), wake-on-motion wiring, enclosure design |
@@ -101,7 +101,7 @@ Priority order. For each, give options, trade-offs, a recommendation, and what m
 
 | Path | Why |
 |---|---|
-| `hardware/BOM.md`, `hardware/pcb/README.md`, `hardware/pcb/v1/`, `hardware/datasheets/IMU BMI160.pdf` | the hardware as documented (note the pin-label correction in section 2) |
+| `hardware/BOM.md`, `hardware/v1/README.md`, `hardware/v1/`, `hardware/datasheets/BMI160.pdf` | the hardware as documented (note the pin-label correction in section 2) |
 | `firmware/LiftIQ_BLE/LiftIQ_BLE.ino`, `firmware/LiftIQ_BLE/protocol_v1.h` | pins, IMU configuration, timing, battery read, raw capture |
 | `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md` | contract, structure, the tracker with every decision and measured result |
 | `docs/REP_ANALYSIS.md`, `app/dev/analysis/` | what the signal processing needs from the hardware |

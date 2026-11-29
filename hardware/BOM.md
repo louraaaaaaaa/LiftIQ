@@ -1,5 +1,7 @@
 # Bill of Materials
 
+> This file describes the **v1** prototype. For the v2 pinout and wiring see [`v2/PINOUT_V2.md`](v2/PINOUT_V2.md).
+
 | Part | Description | Notes |
 |---|---|---|
 | Seeed Studio XIAO ESP32C3 | ESP32-C3, Wi-Fi + BLE | Current MCU; Arduino board target `XIAO_ESP32C3` |
@@ -15,11 +17,11 @@
 |---|---|---|
 | I2C SDA | D4 | GPIO6 |
 | I2C SCL | D5 | GPIO7 |
-| Battery monitor | D3 pad (divider midpoint), **jumpered to D1 = GPIO3 / ADC1_CH3** | D3/GPIO5 is ADC2 and cannot be read in software on the ESP32-C3; connect only through the specified divider |
+| Battery monitor | D3 pad (divider midpoint), **jumpered to D2 = GPIO4 / ADC1_CH4** | D3/GPIO5 is ADC2 and cannot be read in software on the ESP32-C3; connect only through the specified divider |
 
 ### Battery monitor input
 
-The current BLE firmware (`PIN_BATTERY = 3`) reads the divider midpoint on D1/GPIO3 (via the jumper below), averaging 16 samples, and reconstructs
+The current BLE firmware (`PIN_BATTERY = 4`) reads the divider midpoint on D2/GPIO4 (via the jumper below), averaging 16 samples, and reconstructs
 the cell voltage using the configured 2:1 ratio. Use a 2:1 resistive divider
 between LiPo positive and D3 (for example 47 kΩ from battery positive to D3,
 and 47 kΩ from D3 to ground); add a 100 nF capacitor from D3 to ground to
@@ -33,14 +35,14 @@ supported` (ESP_ERR_NOT_SUPPORTED) for ADC2, so both `analogReadMilliVolts` and
 `analogRead` return 0 there, even though a multimeter shows 2.02 V on the pin (LiPo about
 4.04 V through the 2:1 divider). The PCB therefore needs a jumper:
 
-1. On the XIAO, check that D1 (GPIO3) is unused on the custom PCB (no net, nothing
+1. On the XIAO, check that D2 (GPIO4) is unused on the custom PCB (no net, nothing
    driving it).
-2. Solder a short wire from the **D3 pad to the D1 pad**. D3 stays an unused,
+2. Solder a short wire from the **D3 pad to the D2 pad**. D3 stays an unused,
    floating input (the firmware never configures or drives it).
-3. The firmware reads D1/GPIO3 with `analogReadMilliVolts` (16-sample average). Without
+3. The firmware reads D2/GPIO4 with `analogReadMilliVolts` (16-sample average). Without
    the jumper the pin reads 0 mV, the boot line prints a warning and the app shows
    "No battery". Confirm on the board which pad the wire is soldered to: the Serial boot
-   line `[BATTERY] boot: pin D1/GPIO3=... mV` must read about half the cell voltage.
+   line `[BATTERY] boot: pin D2/GPIO4=... mV` must read about half the cell voltage.
 
 The boot line `[BATTERY] boot: ...` is always printed; the opt-in `DEBUG_DIAG 1` build adds
 a `[DIAG]` line every 5 s that includes the battery millivolts.
@@ -49,7 +51,7 @@ Do not use D9 for this input on the XIAO ESP32C3: D9 is GPIO9, a boot-strapping
 pin, and is not an ADC input. Verify the actual PCB net and divider with a
 multimeter before connecting a battery. The existing Gerber export has not yet
 been verified or revised for this C3 pin mapping; see
-[`pcb/README.md`](pcb/README.md).
+[`v1/README.md`](v1/README.md).
 
 The app linearly estimates charge between 3.3 V (0%) and 4.2 V (100%) from the
 reported cell voltage, not from a battery fuel-gauge IC. The estimate varies
