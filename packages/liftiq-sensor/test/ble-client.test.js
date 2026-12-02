@@ -166,7 +166,7 @@ test("a remote disconnect tears the client down and notifies once", async () => 
   assert.equal(client.isConnected(), false);
   assert.equal(client.device, null);
   assert.equal(client.rawSupported, false);
-  assert.deepEqual([...transport.stopped].sort(), [NOTIFY_UUID, RAW_UUID].sort());
+  assert.deepEqual([...transport.stopped].sort(), [NOTIFY_UUID, RAW_UUID, SESSION_UUID].sort());
   assert.equal(transport.disconnectCb, null);
 });
 
@@ -235,4 +235,34 @@ test("isSupported is false without navigator.bluetooth and importing needs no DO
     if (previous) Object.defineProperty(globalThis, "navigator", previous);
     else delete globalThis.navigator;
   }
+});
+
+// ---- session log characteristic (protocol 1.2) ----
+import { SESSION_UUID } from "../src/protocol.js";
+import { SESSION_CMD, encodeSessionCommand } from "../src/session-log-protocol.js";
+
+test("session characteristic: optional, notifications parsed as chunks, commands written to it", async () => {
+  const transport = new FakeTransport();
+  const chunks = [];
+  const client = new BleClient({ transport, onPacket() {}, onDisconnect() {}, onSessionChunk: (c) => chunks.push(c) });
+  await client.connect();
+  assert.equal(client.sessionSupported, true);
+  const status = new Uint8Array([0x01, 0x05, 0x00, 20, ...new Uint8Array(20)]);
+  transport.handlers.get(SESSION_UUID)(new DataView(status.buffer));
+  assert.equal(chunks[0].type, 1);
+  assert.equal(chunks[0].index, 5);
+  await client.writeSession(encodeSessionCommand(SESSION_CMD.START, { epochS: 1 }));
+  assert.deepEqual(transport.writes.at(-1), [SESSION_UUID, [1, 1, 0, 0, 0]]);
+  client.disconnect();
+  assert.ok(transport.stopped.includes(SESSION_UUID));
+  assert.equal(client.sessionSupported, false);
+});
+
+test("older firmware without the session characteristic still connects; session writes are refused", async () => {
+  const transport = new FakeTransport({ missing: [SESSION_UUID] });
+  const client = new BleClient({ transport, onPacket() {}, onDisconnect() {} });
+  await client.connect();
+  assert.equal(client.sessionSupported, false);
+  assert.equal(await client.readSessionStatus(), null);
+  await assert.rejects(client.writeSession(new Uint8Array([2])), /cannot log sessions/);
 });

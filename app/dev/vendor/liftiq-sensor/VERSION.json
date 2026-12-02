@@ -8,7 +8,7 @@
     "analysis/session-split.js": "62bc463a8de3d864beb62895038868c616d95755553482382c81898e565206c8",
     "analysis/tilt-live-counter.js": "54d18ee2691cd4d7e5e6725684a39b2b96184bc9f5088383124f4998be9ee4e4",
     "analysis/tilt.js": "e6f765c21863166f48069eb1d15cd7a8c9c26893d79c6296723d99b3eaee865f",
-    "ble-client.js": "07929ec5f93c9beab6579e6faa4134fa1459561092cf6ac90a74647a90af3149",
+    "ble-client.js": "af240473dc8985d22c35e65c89c2ca8a6113bd9af73da70b1fcf4314fb0ef02f",
     "index.js": "b9fbe47206464947ab33b3314b5ec1e2f0645edc9525a1b6f456b670cd66880e",
     "packet-stats.js": "05cc9bbd6b4e24692c3d53ee36105ba3a1b8ab4e86a4fcb54df92f29d8ceac08",
     "protocol.js": "0606fc85b3747455b88f178967dc56429539605d95155d9466bdbbeaa51a5339",

@@ -1,6 +1,6 @@
 # Session recording: hands-off, multi-set, multi-person (redesign)
 
-Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-2 done (2026-12-02, stage 2 compile-only), stage 3 next
+Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-3 done (2026-12-02; stage 2 compile-only, stage 3 with the simulator), stage 4 next
 Last reviewed: 2026-12-02
 Purpose: redesign of the sensor workflow on top of the openGym layout. Replaces the per-set "Record with sensor" flow (P1 spike,
 `docs/OPENGYM_INTEGRATION_DESIGN.md`) and the dev app's Train flow (`docs/UX_TRAIN_FLOW.md`).
@@ -69,7 +69,12 @@ fields already used by P1). The LiftIQ dev app becomes a test bench only.
    chunking; download reassembly shared with the Lab). Tests: protocol round trip, and a full path (gym session -> 16-bit
    flash format -> download with lost chunks and resend -> set split) that reproduces the per-set rep counts. The simulator
    transport for the fork moves to stage 3 (it is UI-side).
-3. Fork UI: session setup (machine, spot, people), recording state, review with person chips, save.
+3. DONE 2026-12-02 (simulator only). Fork (`louraaaaaaaa/openGym`, branch `liftiq`, uncommitted): exercise menu > "Sensor
+   session" sheet (connect, mount choice, people in order, Start; recording screen; download progress; review with person chips,
+   rep edits, per-person weight, ignored movements that can be counted; "Save my N sets" into the exercise; everyone's CSV and the
+   raw recording). Package: `BleClient` session characteristic (`onSessionChunk`, `writeSession`, `readSessionStatus`). Fork
+   `vbt.unit: 'deg/s'` for tilt sets. Checked in the browser pane with the simulator: start, 4 sets, stop, lossy download,
+   review (4 x 5 reps, Me/Miguel alternating), save fills the planned rows. The mount picker is a 3-way choice until stage 4.
 4. Machine models with spots (S4), one machine type at a time, starting with the two used on 2026-11-23 (lat pulldown arm, T-bar).
 5. Gym test with two people.
 
