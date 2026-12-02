@@ -18,8 +18,9 @@
 // parallel protocol; minor grows when additive features (new characteristics/opcodes) land.
 //   1.0 = original telemetry + control characteristics
 //   1.1 = + RAW capture characteristic / opcodes 0x10-0x15, + INFO characteristic
+//   1.2 = + SESSION characteristic (on-sensor session log)
 #define LIFTIQ_PROTOCOL_MAJOR 1
-#define LIFTIQ_PROTOCOL_MINOR 1
+#define LIFTIQ_PROTOCOL_MINOR 2
 
 #define LIFTIQ_TELEMETRY_V1_LENGTH 18
 #define LIFTIQ_INFO_LENGTH 20
@@ -27,6 +28,7 @@
 
 // INFO capabilities bitmask (u16)
 #define LIFTIQ_CAP_RAW_CAPTURE 0x0001
+#define LIFTIQ_CAP_SESSION_LOG 0x0002
 
 // Values of telemetry byte 13 (persistent calibration status, present in every packet).
 #define LIFTIQ_CAL_NONE 0

@@ -32,6 +32,7 @@
 #include <esp_mac.h>   // esp_read_mac / ESP_MAC_BT
 #include <esp_heap_caps.h>
 #include <esp_sleep.h>
+#include <esp_partition.h>   // session log: raw flash data partition
 #include "protocol_v1.h"   // pure v1 packet encoders (host-tested in tests/compat)
 #if DEBUG_PROTOCOL_SELFTEST
 #include "protocol_v1_selftest_vectors.h"
@@ -79,10 +80,12 @@ const int16_t ACCEL_CLIP_RAW = 32000;      // raw |axis| at/above this counts as
 const uint32_t I2C_CLOCK_HZ = 400000;
 
 // --- RESEARCH CAPTURE (raw 6-axis recording into RAM, uploaded after the set) ---
-#define FW_VERSION "liftiq-fw s0.4"   // max 16 chars (INFO characteristic)
+#define FW_VERSION "liftiq-fw s0.5"   // max 16 chars (INFO characteristic)
 #define RAW_CHARACTERISTIC_UUID "5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f001"
 // Read-only INFO characteristic (protocol_v1.h encodeInfoV1): protocol version, capabilities, firmware string.
 #define INFO_CHARACTERISTIC_UUID "5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f002"
+// Session log (protocol 1.2, docs/PROTOCOL.md section 6b): commands (WRITE), status and download chunks (READ, NOTIFY).
+#define SESSION_CHARACTERISTIC_UUID "5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f003"
 const uint16_t RAW_SAMPLE_HZ = 200;          // must match the ODR register values below (0x29 = 200 Hz)
 const uint32_t RAW_PERIOD_US = 1000000UL / RAW_SAMPLE_HZ;
 const uint16_t RAW_MAX_SECONDS = 40;         // capture cap (shorter if the heap cannot hold it)
@@ -854,7 +857,7 @@ void rawProcessCommand() {
   rawCmdPending = false;
   switch (cmd) {
     case 0x10:  // ARM
-      if (rawState == RAW_CAPTURING || rawState == RAW_UPLOADING || calibrationActive) { rawErrorCode = 2; rawStatusDirty = true; break; }
+      if (rawState == RAW_CAPTURING || rawState == RAW_UPLOADING || calibrationActive || sessionBusy()) { rawErrorCode = 2; rawStatusDirty = true; break; }
       rawStreamBytes = 0;
       rawBaseSet = false;
       rawBeginArm();
@@ -968,13 +971,329 @@ void protocolSelfTest() {
     Serial.println();
   }
   uint8_t info[LIFTIQ_INFO_LENGTH];
-  encodeInfoV1(info, LIFTIQ_PROTOCOL_MAJOR, LIFTIQ_PROTOCOL_MINOR, LIFTIQ_CAP_RAW_CAPTURE, FW_VERSION);
+  encodeInfoV1(info, LIFTIQ_PROTOCOL_MAJOR, LIFTIQ_PROTOCOL_MINOR, LIFTIQ_CAP_RAW_CAPTURE | LIFTIQ_CAP_SESSION_LOG, FW_VERSION);
   Serial.print("[PROTO] INFO ");
   for (uint8_t b = 0; b < LIFTIQ_INFO_LENGTH; b++) Serial.printf("%02x", info[b]);
   Serial.println();
   Serial.println("[PROTO] done");
 }
 #endif
+
+// ======================= SESSION LOG (station sessions) =======================
+// docs/SESSION_RECORDING_DESIGN.md, docs/PROTOCOL.md section 6b. Records the live accelerometer at 50 Hz to the flash data
+// partition ("spiffs" label, no file system) for a whole machine visit, phone not needed; the app downloads it afterwards.
+// Dormant: with no SESSION command the live behaviour is unchanged. Flash layout:
+//   sector 0: header (32 bytes) + one 0x00 progress byte per data sector written (bits only cleared, never erased mid-session)
+//   sector 1..: blocks of [t_ms u32 since start][25 x (ax, ay, az) int16 raw, +/-8 g] = 154 bytes, contiguous across sectors.
+// Header: "LQS1", version 1, rate 50, range 8, block samples 25, start epoch u32, sample count u32, block count u32,
+// flags u8 (bit0 stopped because full, bit1 recovered after power loss), 11 reserved. Count fields stay 0xFF.. until STOP,
+// so a session cut by power loss is recovered from the progress bytes at the next boot.
+const uint8_t SES_IDLE = 0, SES_RECORDING = 1, SES_STOPPED = 2, SES_UPLOADING = 3, SES_ERROR = 4;
+const uint8_t SES_ERR_NO_FLASH = 1, SES_ERR_BAD_STATE = 2, SES_ERR_FLASH = 3;
+const uint32_t SES_SECTOR = 4096;
+const uint8_t SES_HEADER_BYTES = 32;
+const uint8_t SES_BLOCK_SAMPLES = 25;
+const uint16_t SES_BLOCK_BYTES = 4 + SES_BLOCK_SAMPLES * 6;
+const uint8_t SES_RATE_HZ = 50;
+const unsigned long SES_STATUS_PERIOD_MS = 1000;
+
+const esp_partition_t* sesPart = nullptr;
+volatile uint8_t sesState = SES_IDLE;
+uint8_t sesError = 0;
+uint8_t sesFlags = 0;
+uint32_t sesStartEpoch = 0;
+uint32_t sesStartMs = 0;
+uint32_t sesSamples = 0;
+uint32_t sesBlocks = 0;
+uint32_t sesCapacityBlocks = 0;
+uint32_t sesSectorsWritten = 0;
+uint8_t sesSectorBuf[SES_SECTOR];
+uint16_t sesSectorFill = 0;      // bytes in sesSectorBuf
+uint8_t sesBlock[SES_BLOCK_BYTES];
+uint8_t sesBlockFill = 0;        // samples in sesBlock
+volatile bool sesCmdPending = false;
+volatile uint8_t sesCmd = 0;
+volatile uint32_t sesCmdArg = 0;
+volatile uint16_t sesCmdArg2 = 0;
+volatile bool sesNotifyFailed = false;
+bool sesStatusDirty = true;
+unsigned long sesLastStatusMs = 0;
+uint16_t sesStatusSeq = 0;
+uint32_t sesStreamBytes = 0;
+uint16_t sesPayload = 0, sesTotalChunks = 0, sesUpNext = 0, sesUpEnd = 0;
+uint8_t sesUpPhase = 0;          // 0 none, 1 INFO, 2 data, 3 DONE
+BLECharacteristic* pSessionCharacteristic = nullptr;
+
+class SessionCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* c) {
+    uint8_t* d = c->getData();
+    size_t n = c->getLength();
+    if (n == 0 || sesCmdPending) return;
+    sesCmd = d[0];
+    sesCmdArg = n >= 5 ? (uint32_t)d[1] | ((uint32_t)d[2] << 8) | ((uint32_t)d[3] << 16) | ((uint32_t)d[4] << 24) : 0;
+    sesCmdArg2 = n >= 5 ? (uint16_t)(d[3] | (d[4] << 8)) : 0;
+    sesCmdPending = true;
+  }
+  void onStatus(BLECharacteristic* c, Status s, uint32_t code) {
+    if (s == BLECharacteristicCallbacks::Status::ERROR_GATT || s == BLECharacteristicCallbacks::Status::ERROR_NO_CLIENT) sesNotifyFailed = true;
+  }
+};
+
+bool sessionRecording() { return sesState == SES_RECORDING; }
+bool sessionBusy() { return sesState == SES_RECORDING || sesState == SES_UPLOADING; }
+
+static void put32(uint8_t* p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static uint32_t get32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+// Finds the partition and restores a stored session (finished, or cut by a power loss).
+void sessionInit() {
+  sesPart = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+  if (!sesPart || sesPart->size < 4 * SES_SECTOR) {
+    sesPart = nullptr;
+    Serial.println("[SESSION] no flash data partition: session logging unavailable");
+    return;
+  }
+  sesCapacityBlocks = (sesPart->size - SES_SECTOR) / SES_BLOCK_BYTES;
+  uint8_t h[SES_HEADER_BYTES];
+  if (esp_partition_read(sesPart, 0, h, sizeof(h)) != ESP_OK || memcmp(h, "LQS1", 4) != 0) {
+    Serial.printf("[SESSION] ready, capacity %u s at %u Hz\n", (unsigned)(sesCapacityBlocks * SES_BLOCK_SAMPLES / SES_RATE_HZ), SES_RATE_HZ);
+    return;
+  }
+  sesStartEpoch = get32(h + 8);
+  sesSamples = get32(h + 12);
+  sesBlocks = get32(h + 16);
+  sesFlags = h[20] == 0xFF ? 0 : h[20];
+  if (sesSamples == 0xFFFFFFFF) {            // never stopped: count the progress bytes, keep whole blocks
+    uint8_t prog[64];
+    uint32_t sectors = 0;
+    for (uint32_t off = SES_HEADER_BYTES; off < SES_SECTOR; off += sizeof(prog)) {
+      esp_partition_read(sesPart, off, prog, sizeof(prog));
+      uint32_t k = 0;
+      while (k < sizeof(prog) && prog[k] == 0x00) k++;
+      sectors += k;
+      if (k < sizeof(prog)) break;
+    }
+    sesBlocks = sectors * SES_SECTOR / SES_BLOCK_BYTES;
+    sesSamples = sesBlocks * SES_BLOCK_SAMPLES;
+    sesFlags |= 0x02;
+    uint8_t fin[9];
+    put32(fin, sesSamples); put32(fin + 4, sesBlocks); fin[8] = sesFlags;
+    esp_partition_write(sesPart, 12, fin, sizeof(fin));
+  }
+  sesState = SES_STOPPED;
+  Serial.printf("[SESSION] stored session: %u samples (%.0f s)%s\n", (unsigned)sesSamples, sesSamples / (float)SES_RATE_HZ,
+                (sesFlags & 0x02) ? ", recovered after power loss" : "");
+}
+
+void sessionSetState(uint8_t s) { sesState = s; sesStatusDirty = true; }
+
+bool sessionFlushSector(bool partial) {
+  if (sesSectorFill == 0) return true;
+  const uint32_t off = SES_SECTOR * (1 + sesSectorsWritten);
+  bool ok = esp_partition_erase_range(sesPart, off, SES_SECTOR) == ESP_OK &&
+            esp_partition_write(sesPart, off, sesSectorBuf, partial ? sesSectorFill : SES_SECTOR) == ESP_OK;
+  if (ok && !partial) {
+    const uint8_t zero = 0x00;               // progress byte: one per full data sector
+    ok = esp_partition_write(sesPart, SES_HEADER_BYTES + sesSectorsWritten, &zero, 1) == ESP_OK;
+    sesSectorsWritten++;
+    sesSectorFill = 0;
+  }
+  return ok;
+}
+
+void sessionStop(bool full) {
+  if (sesState != SES_RECORDING) return;
+  if (sesBlockFill > 0) {                    // close the last block (unused sample slots stay as written zeros)
+    memset(sesBlock + 4 + sesBlockFill * 6, 0, (SES_BLOCK_SAMPLES - sesBlockFill) * 6);
+    for (uint16_t i = 0; i < SES_BLOCK_BYTES; i++) {
+      sesSectorBuf[sesSectorFill++] = sesBlock[i];
+      if (sesSectorFill == SES_SECTOR) sessionFlushSector(false);
+    }
+    sesBlocks++;
+  }
+  bool ok = sessionFlushSector(true);
+  if (full) sesFlags |= 0x01;
+  uint8_t fin[9];
+  put32(fin, sesSamples); put32(fin + 4, sesBlocks); fin[8] = sesFlags;
+  ok = esp_partition_write(sesPart, 12, fin, sizeof(fin)) == ESP_OK && ok;
+  sesError = ok ? 0 : SES_ERR_FLASH;
+  sessionSetState(ok ? SES_STOPPED : SES_ERROR);
+  Serial.printf("[SESSION] stopped%s: %u samples, %u blocks\n", full ? " (flash full)" : "", (unsigned)sesSamples, (unsigned)sesBlocks);
+}
+
+void sessionStart(uint32_t epoch) {
+  if (!sesPart) { sesError = SES_ERR_NO_FLASH; sessionSetState(SES_ERROR); return; }
+  if (sessionBusy() || rawState != RAW_IDLE) { sesError = SES_ERR_BAD_STATE; sesStatusDirty = true; return; }
+  uint8_t h[SES_HEADER_BYTES];
+  memset(h, 0xFF, sizeof(h));
+  memcpy(h, "LQS1", 4);
+  h[4] = 1; h[5] = SES_RATE_HZ; h[6] = ACCEL_RANGE_G; h[7] = SES_BLOCK_SAMPLES;
+  put32(h + 8, epoch);
+  if (esp_partition_erase_range(sesPart, 0, SES_SECTOR) != ESP_OK || esp_partition_write(sesPart, 0, h, sizeof(h)) != ESP_OK) {
+    sesError = SES_ERR_FLASH;
+    sessionSetState(SES_ERROR);
+    return;
+  }
+  sesStartEpoch = epoch;
+  sesStartMs = millis();
+  sesSamples = sesBlocks = sesSectorsWritten = 0;
+  sesSectorFill = 0;
+  sesBlockFill = 0;
+  sesFlags = 0;
+  sesError = 0;
+  sesStreamBytes = 0;
+  sessionSetState(SES_RECORDING);
+  Serial.println("[SESSION] recording");
+}
+
+// One live sample (raw accelerometer counts), called at the 50 Hz notify cadence while recording.
+void sessionPushSample(const int16_t raw[3], unsigned long nowMs) {
+  if (sesBlockFill == 0) put32(sesBlock, (uint32_t)(nowMs - sesStartMs));
+  uint8_t* p = sesBlock + 4 + sesBlockFill * 6;
+  for (uint8_t i = 0; i < 3; i++) { p[i * 2] = (uint8_t)(raw[i] & 0xFF); p[i * 2 + 1] = (uint8_t)((uint16_t)raw[i] >> 8); }
+  sesBlockFill++;
+  sesSamples++;
+  if (sesBlockFill < SES_BLOCK_SAMPLES) return;
+  // A full block goes to the sector buffer; a full sector goes to flash here, between blocks, so the ~50 ms flash stall
+  // shows up as a gap in the next block's t_ms instead of shifting samples inside a block.
+  for (uint16_t i = 0; i < SES_BLOCK_BYTES; i++) {
+    sesSectorBuf[sesSectorFill++] = sesBlock[i];
+    if (sesSectorFill == SES_SECTOR && !sessionFlushSector(false)) { sesError = SES_ERR_FLASH; sessionStop(false); return; }
+  }
+  sesBlockFill = 0;
+  sesBlocks++;
+  if (sesBlocks + 1 >= sesCapacityBlocks) sessionStop(true);
+}
+
+bool sessionSendChunk(uint8_t type, uint16_t index, const uint8_t* payload, uint8_t len) {
+  uint8_t chunk[4 + RAW_MAX_PAYLOAD];
+  chunk[0] = type; chunk[1] = index & 0xFF; chunk[2] = index >> 8; chunk[3] = len;
+  if (len) memcpy(chunk + 4, payload, len);
+  sesNotifyFailed = false;
+  pSessionCharacteristic->setValue(chunk, 4 + len);
+  pSessionCharacteristic->notify();
+  return !sesNotifyFailed;
+}
+
+// Status: [state][error][flags][0][samples u32][capacity samples u32][start epoch u32][seconds recorded u32] = 20 bytes.
+void sessionPublishStatus(bool notify) {
+  uint8_t chunk[24];
+  chunk[0] = RAW_CHUNK_STATUS; chunk[1] = sesStatusSeq & 0xFF; chunk[2] = sesStatusSeq >> 8; chunk[3] = 20;
+  uint8_t* p = chunk + 4;
+  p[0] = sesState; p[1] = sesError; p[2] = sesFlags; p[3] = 0;
+  put32(p + 4, sesSamples);
+  put32(p + 8, sesCapacityBlocks * SES_BLOCK_SAMPLES);
+  put32(p + 12, sesStartEpoch);
+  put32(p + 16, sesSamples / SES_RATE_HZ);
+  sesStatusSeq++;
+  pSessionCharacteristic->setValue(chunk, sizeof(chunk));
+  if (notify && deviceConnected) pSessionCharacteristic->notify();
+}
+
+void sessionPrepareUpload() {
+  sesStreamBytes = SES_HEADER_BYTES + sesBlocks * SES_BLOCK_BYTES;
+  uint16_t payload = connMtu > 7 ? connMtu - 7 : 16;
+  if (payload > RAW_MAX_PAYLOAD) payload = RAW_MAX_PAYLOAD;
+  if (payload < 16) payload = 16;
+  sesPayload = payload;
+  sesTotalChunks = (uint16_t)((sesStreamBytes + sesPayload - 1) / sesPayload);
+}
+
+// Stream byte offset -> flash: the 32-byte header (sector 0), then the blocks from sector 1 on.
+bool sessionReadStream(uint32_t offset, uint8_t* dst, uint8_t len) {
+  for (uint8_t i = 0; i < len; ) {
+    const uint32_t pos = offset + i;
+    if (pos < SES_HEADER_BYTES) {
+      const uint8_t n = (uint8_t)min((uint32_t)(len - i), SES_HEADER_BYTES - pos);
+      if (esp_partition_read(sesPart, pos, dst + i, n) != ESP_OK) return false;
+      i += n;
+    } else {
+      const uint8_t n = len - i;
+      if (esp_partition_read(sesPart, SES_SECTOR + (pos - SES_HEADER_BYTES), dst + i, n) != ESP_OK) return false;
+      i += n;
+    }
+  }
+  return true;
+}
+
+bool sessionSendInfo(uint8_t type) {
+  uint8_t p[8];
+  p[0] = sesPayload & 0xFF; p[1] = sesPayload >> 8; p[2] = sesTotalChunks & 0xFF; p[3] = sesTotalChunks >> 8;
+  put32(p + 4, sesStreamBytes);
+  return sessionSendChunk(type, sesTotalChunks, p, 8);
+}
+
+void sessionProcessCommand() {
+  if (!sesCmdPending) return;
+  const uint8_t cmd = sesCmd;
+  const uint32_t arg = sesCmdArg;
+  const uint16_t first = (uint16_t)(arg & 0xFFFF);
+  const uint16_t count = sesCmdArg2;
+  sesCmdPending = false;
+  switch (cmd) {
+    case 0x01: sessionStart(arg); break;                                   // START [epoch u32]
+    case 0x02:                                                              // STOP
+      if (sesState == SES_RECORDING) sessionStop(false);
+      else { sesError = SES_ERR_BAD_STATE; sesStatusDirty = true; }
+      break;
+    case 0x03:                                                              // DOWNLOAD (whole stream)
+    case 0x04:                                                              // RESEND [first u16][count u16]
+      if (sesState == SES_STOPPED || sesState == SES_UPLOADING) {
+        sessionPrepareUpload();
+        if (cmd == 0x03) { sesUpNext = 0; sesUpEnd = sesTotalChunks; sesUpPhase = 1; }
+        else { sesUpNext = first; sesUpEnd = (uint16_t)min((uint32_t)sesTotalChunks, (uint32_t)first + count); sesUpPhase = 2; }
+        sessionSetState(SES_UPLOADING);
+      } else { sesError = SES_ERR_BAD_STATE; sesStatusDirty = true; }
+      break;
+    case 0x05:                                                              // ERASE (forget the stored session)
+      if (sesState != SES_RECORDING && sesPart) {
+        esp_partition_erase_range(sesPart, 0, SES_SECTOR);
+        sesSamples = sesBlocks = 0; sesFlags = 0; sesError = 0; sesUpPhase = 0;
+        sessionSetState(SES_IDLE);
+      } else { sesError = SES_ERR_BAD_STATE; sesStatusDirty = true; }
+      break;
+    case 0x06: sesStatusDirty = true; break;                               // STATUS
+    default: break;                                                         // unknown: ignored
+  }
+}
+
+// Every loop(): commands, paced upload, periodic status.
+void sessionService() {
+  if (!pSessionCharacteristic) return;
+  sessionProcessCommand();
+  if (sesState == SES_UPLOADING && !deviceConnected) { sesUpPhase = 0; sessionSetState(SES_STOPPED); }   // link lost: data stays
+  if (sesState == SES_UPLOADING && deviceConnected) {
+    for (uint8_t sent = 0; sent < RAW_CHUNKS_PER_SERVICE && sesUpPhase != 0; sent++) {
+      bool ok = true;
+      if (sesUpPhase == 1) {
+        ok = sessionSendInfo(RAW_CHUNK_INFO);
+        if (ok) sesUpPhase = 2;
+      } else if (sesUpPhase == 2) {
+        if (sesUpNext >= sesUpEnd) sesUpPhase = 3;
+        else {
+          uint8_t payload[RAW_MAX_PAYLOAD];
+          const uint32_t offset = (uint32_t)sesUpNext * sesPayload;
+          const uint32_t remaining = sesStreamBytes - offset;
+          const uint8_t len = (uint8_t)(remaining < sesPayload ? remaining : sesPayload);
+          if (!sessionReadStream(offset, payload, len)) { sesError = SES_ERR_FLASH; sesUpPhase = 0; sessionSetState(SES_STOPPED); break; }
+          ok = sessionSendChunk(RAW_CHUNK_DATA, sesUpNext, payload, len);
+          if (ok) sesUpNext++;
+        }
+      } else if (sesUpPhase == 3) {
+        ok = sessionSendInfo(RAW_CHUNK_DONE);
+        if (ok) { sesUpPhase = 0; sessionSetState(SES_STOPPED); }
+      }
+      if (!ok) break;   // congestion: same chunk next time
+    }
+    return;
+  }
+  const unsigned long now = millis();
+  if (sesStatusDirty || now - sesLastStatusMs >= SES_STATUS_PERIOD_MS) {
+    sesStatusDirty = false;
+    sesLastStatusMs = now;
+    sessionPublishStatus(true);
+  }
+}
 
 // ======================= MOTION WAKE / DEEP SLEEP =======================
 // Register values checked in hardware/datasheets/BMI160.pdf; same sequence as the bench sketch firmware/tests/int_wake_test
@@ -1092,7 +1411,7 @@ void powerService(unsigned long now) {
   if (connected && !powerPrevConnected) powerEverConnected = true;
   if (!connected && powerPrevConnected) powerWindowStartMs = now;   // grace period starts at the disconnect
   powerPrevConnected = connected;
-  if (connected || calibrationActive || rawFastPolling()) return;
+  if (connected || calibrationActive || rawFastPolling() || sessionBusy()) return;   // never sleep while logging a session
   const uint32_t waitS = powerEverConnected ? DISCONNECT_GRACE_S : WAKE_CONNECT_WAIT_S;
   if (now - powerWindowStartMs < waitS * 1000UL) return;
   if (now - powerLastMotionMs < SLEEP_STILL_S * 1000UL) return;
@@ -1149,6 +1468,7 @@ void setup() {
   // Library init resets the bus clock and sets +/-2 g / 1600 Hz: restore 400 kHz, then override the accelerometer config.
   Wire.setClock(I2C_CLOCK_HZ);
   configureAccelerometer();
+  sessionInit();
 
   // Setup BLE Server & Characteristics
   // Unique name from the last two bytes of the Bluetooth MAC: "LiftIQ-XXXX".
@@ -1192,6 +1512,19 @@ void setup() {
 #endif
   rawPublishStatus(false);
 
+  // 3b. Session log (protocol 1.2): additive characteristic, dormant until the app writes a command.
+  if (sesPart) {
+    pSessionCharacteristic = pService->createCharacteristic(
+                               SESSION_CHARACTERISTIC_UUID,
+                               BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY
+                             );
+    pSessionCharacteristic->setCallbacks(new SessionCallbacks());
+#ifdef CONFIG_BLUEDROID_ENABLED
+    pSessionCharacteristic->addDescriptor(new BLE2902());
+#endif
+    sessionPublishStatus(false);
+  }
+
   // 4. INFO (read-only): protocol version, capabilities, firmware string. Additive characteristic;
   //    apps that do not know it simply never read it.
   {
@@ -1200,7 +1533,8 @@ void setup() {
                                                BLECharacteristic::PROPERTY_READ
                                              );
     uint8_t info[LIFTIQ_INFO_LENGTH];
-    encodeInfoV1(info, LIFTIQ_PROTOCOL_MAJOR, LIFTIQ_PROTOCOL_MINOR, LIFTIQ_CAP_RAW_CAPTURE, FW_VERSION);
+    encodeInfoV1(info, LIFTIQ_PROTOCOL_MAJOR, LIFTIQ_PROTOCOL_MINOR,
+                 LIFTIQ_CAP_RAW_CAPTURE | (sesPart ? LIFTIQ_CAP_SESSION_LOG : 0), FW_VERSION);
     pInfoCharacteristic->setValue(info, sizeof(info));
   }
 
@@ -1251,6 +1585,7 @@ void loop() {
   handleSerialCommand();
   serviceCalibrationRequest();
   rawService();
+  sessionService();
 
   // Fixed schedule from micros(): 100 Hz normally, 200 Hz while arming/capturing raw data.
   const bool fastPoll = rawFastPolling();
@@ -1296,6 +1631,7 @@ void loop() {
 #endif
   liveCounter++;
   const bool notifySlot = (liveCounter % NOTIFY_EVERY_N_SAMPLES) == 0;
+  if (sesState == SES_RECORDING && notifySlot && !fastPoll) sessionPushSample(raw, currentTime);   // 50 Hz session log
 
   // Battery is read once a second, on a non-notify sample slot.
   if (!fastPoll && !notifySlot && currentTime - lastBatteryReadTime >= 1000) {
@@ -1518,7 +1854,7 @@ void loop() {
 #endif
 
   // 50 Hz BLE cadence: every 2nd sample, or immediately after a calibration status change.
-  if ((notifySlot || forceNextNotify) && rawState != RAW_UPLOADING) {   // live telemetry pauses during upload
+  if ((notifySlot || forceNextNotify) && rawState != RAW_UPLOADING && sesState != SES_UPLOADING) {   // live telemetry pauses during uploads
     notifyTelemetry(ax, ay, az, totalAccel, dynamicAccel);
   }
 

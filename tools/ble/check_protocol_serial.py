@@ -18,6 +18,9 @@ import sys
 import time
 from pathlib import Path
 
+# Golden INFO vector of the firmware this checker expects (protocol header only; the firmware string differs per build).
+CURRENT_INFO_VECTOR = "info_session_firmware"
+
 GOLDEN_PATH = Path(__file__).resolve().parents[2] / "tests" / "compat" / "golden" / "v1_vectors.json"
 LINE = re.compile(r"\[PROTO\]\s+(\S+)\s+([0-9a-fA-F]+)\s*$")
 
@@ -60,7 +63,7 @@ def compare(found, golden):
     if info is None:
         problems.append("missing: INFO")
     else:
-        current = next((v for v in golden["infoV1"] if v["name"] == "info_current_firmware"), None)
+        current = next((v for v in golden["infoV1"] if v["name"] == CURRENT_INFO_VECTOR), None)
         # The INFO firmware string differs per firmware build, so only the protocol header is pinned.
         if current and (len(info) != 40 or info[:4] != normalize_hex(current["hex"])[:4]):
             problems.append(f"INFO header mismatch: board {info}")

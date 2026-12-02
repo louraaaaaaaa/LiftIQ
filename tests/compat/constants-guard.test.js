@@ -39,10 +39,11 @@ test("UUIDs: firmware sketch == stable app == dev app", () => {
   assert.equal(stable.WRITE_UUID, dev.WRITE_UUID);
 });
 
-test("dev-only characteristics (RAW, INFO): firmware == dev app, absent from stable, all UUIDs distinct", () => {
+test("dev-only characteristics (RAW, INFO, SESSION): firmware == dev app, absent from stable, all UUIDs distinct", () => {
   assert.equal(define("RAW_CHARACTERISTIC_UUID"), dev.RAW_UUID);
   assert.equal(define("INFO_CHARACTERISTIC_UUID"), dev.INFO_UUID);
-  const all = [stable.SERVICE_UUID, stable.NOTIFY_UUID, stable.WRITE_UUID, dev.RAW_UUID, dev.INFO_UUID];
+  assert.equal(define("SESSION_CHARACTERISTIC_UUID"), dev.SESSION_UUID);
+  const all = [stable.SERVICE_UUID, stable.NOTIFY_UUID, stable.WRITE_UUID, dev.RAW_UUID, dev.INFO_UUID, dev.SESSION_UUID];
   assert.equal(new Set(all).size, all.length);
 });
 

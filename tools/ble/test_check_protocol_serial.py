@@ -5,7 +5,7 @@ from pathlib import Path
 import check_protocol_serial as check
 
 
-def board_output(golden, corrupt=None, drop=None, done=True):
+def board_output(golden, corrupt=None, drop=None, done=True, info_vector=check.CURRENT_INFO_VECTOR):
     lines = ["boot noise", "[BLE] something"]
     for vector in golden["telemetryV1"]:
         if vector["name"] == drop:
@@ -14,7 +14,7 @@ def board_output(golden, corrupt=None, drop=None, done=True):
         if vector["name"] == corrupt:
             hex_text = hex_text[:-2] + "ff"
         lines.append(f"[PROTO] {vector['name']} {hex_text}")
-    info = next(v for v in golden["infoV1"] if v["name"] == "info_current_firmware")
+    info = next(v for v in golden["infoV1"] if v["name"] == info_vector)
     lines.append("[PROTO] INFO " + check.normalize_hex(info["hex"]))
     if done:
         lines.append("[PROTO] done")
@@ -34,6 +34,10 @@ class CheckProtocolSerialTests(unittest.TestCase):
         found, done = check.parse_serial_lines(board_output(self.golden))
         self.assertTrue(done)
         self.assertEqual(check.compare(found, self.golden), [])
+
+    def test_old_protocol_1_1_board_is_reported(self):
+        found, _ = check.parse_serial_lines(board_output(self.golden, info_vector="info_current_firmware"))
+        self.assertTrue(any("INFO header mismatch" in p for p in check.compare(found, self.golden)))
 
     def test_mismatch_and_missing_are_reported(self):
         found, _ = check.parse_serial_lines(board_output(self.golden, corrupt="concentric_rep3", drop="reps_300"))

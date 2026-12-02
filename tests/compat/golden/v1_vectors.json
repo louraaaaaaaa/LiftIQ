@@ -687,6 +687,24 @@
         "rawCapture": true,
         "firmware": "0123456789abcdef"
       }
+    },
+    {
+      "name": "info_session_firmware",
+      "description": "INFO of protocol 1.2 firmware with raw capture and session log (s0.5)",
+      "input": {
+        "protocolMajor": 1,
+        "protocolMinor": 2,
+        "capabilities": 3,
+        "firmware": "liftiq-fw s0.5"
+      },
+      "hex": "01 02 03 00 6c 69 66 74 69 71 2d 66 77 20 73 30 2e 35 00 00",
+      "decoded": {
+        "protocolMajor": 1,
+        "protocolMinor": 2,
+        "capabilities": 3,
+        "rawCapture": true,
+        "firmware": "liftiq-fw s0.5"
+      }
     }
   ]
 }

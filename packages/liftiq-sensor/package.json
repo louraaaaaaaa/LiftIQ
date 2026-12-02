@@ -11,6 +11,7 @@
     ".": "./src/index.js",
     "./protocol": "./src/protocol.js",
     "./raw-protocol": "./src/raw-protocol.js",
+    "./session-log-protocol": "./src/session-log-protocol.js",
     "./packet-stats": "./src/packet-stats.js",
     "./session": "./src/session.js",
     "./ready-check": "./src/ready-check.js",
@@ -19,6 +20,7 @@
     "./analysis/tilt": "./src/analysis/tilt.js",
     "./analysis/tilt-live-counter": "./src/analysis/tilt-live-counter.js",
     "./analysis/auto": "./src/analysis/auto.js",
+    "./analysis/session-split": "./src/analysis/session-split.js",
     "./ble-client": "./src/ble-client.js",
     "./web-bluetooth-transport": "./src/web-bluetooth-transport.js"
   },

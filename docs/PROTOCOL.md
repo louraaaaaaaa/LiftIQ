@@ -22,6 +22,7 @@ Derived from: `app/stable/protocol.js`, `app/stable/session.js`, `app/stable/ble
 | Control (write) | `cba8691a-1365-4a4f-a808-3fda13b292e0` | WRITE | v1, frozen |
 | RAW capture | `5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f001` | READ, NOTIFY | experimental (dev app only), see section 6 |
 | INFO | `5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f002` | READ | additive, protocol 1.1, see section 5 |
+| SESSION (session log) | `5c0de0a1-7b3e-4f0a-9b6e-2d1c8a52f003` | READ, WRITE, NOTIFY | experimental, protocol 1.2, see section 6b; only present when the board has a flash data partition |
 
 - **Device name:** `LiftIQ-XXXX` (XXXX = last two Bluetooth MAC bytes, upper-case hex). Apps filter
   on the name prefix `LiftIQ` and also accept the legacy fixed name `GymIQ Sensor`.
@@ -101,7 +102,7 @@ and `constants-guard.test.js`. A firmware that violates one of these breaks rele
 |---|---|---|
 | 0 | protocolMajor u8 | 1 |
 | 1 | protocolMinor u8 | 1 (1.0 = original, 1.1 = + RAW capture + INFO) |
-| 2-3 | capabilities u16 LE | bit0 = RAW capture supported |
+| 2-3 | capabilities u16 LE | bit0 = RAW capture supported, bit1 = session log supported (1.2) |
 | 4-19 | firmware version | ASCII, up to 16 chars, NUL padded (a full 16 chars has no terminator) |
 
 The dev app reads it once at connect and shows firmware + protocol on the Sensor page. The stable app
@@ -118,6 +119,31 @@ succeed (tested in `app/dev/test/compat-ble.test.js`). Encoder: `encodeInfoV1` i
   0x28 / ACC_RANGE 0x08). During a capture the firmware may temporarily change accelerometer ODR and
   pause live telemetry, but must restore the live configuration afterwards, and `0x01` is ignored while a
   capture is busy. `constants-guard.test.js` pins the live configuration constants.
+
+## 6b. Session log (protocol 1.2, experimental)
+
+For station sessions (`docs/SESSION_RECORDING_DESIGN.md`): the sensor records a whole machine visit to its flash while the phone is
+away, and the app downloads it afterwards. Everything is on the SESSION characteristic; v1 telemetry, the control opcodes and the
+live accelerometer configuration are unchanged, and nothing changes until a SESSION command is written (dormant rule).
+
+- **Commands (WRITE):** `0x01` START `[epoch u32 LE]` (wall-clock start, unix seconds; refused while a Lab capture or a session is
+  busy), `0x02` STOP, `0x03` DOWNLOAD (whole stream), `0x04` RESEND `[first u16][count u16]`, `0x05` ERASE (forget the stored
+  session), `0x06` STATUS. Unknown commands are ignored.
+- **Chunks (NOTIFY, READ = last status):** `[type u8][index u16 LE][len u8][payload]`, the RAW framing: `0x01` STATUS, `0x02` DATA,
+  `0x03` INFO / `0x04` DONE (`[payload size u16][total chunks u16][total bytes u32]`).
+- **STATUS payload (20 bytes):** state u8 (0 idle, 1 recording, 2 stopped = session stored, 3 uploading, 4 error), error u8 (1 no
+  flash partition, 2 wrong state, 3 flash write failed), flags u8 (bit0 stopped because the flash was full, bit1 recovered after a
+  power loss), 0, samples u32, capacity samples u32, start epoch u32, seconds recorded u32. Sent every second and on changes.
+- **Stream:** header 32 bytes (`"LQS1"`, version 1, rate 50, range 8 (g), block samples 25, start epoch u32, sample count u32, block
+  count u32, flags u8, 11 reserved), then blocks of `[t_ms u32 since start][25 x (ax, ay, az) int16]` (raw counts, 4096 LSB/g at
+  +/-8 g). Samples inside a block are 20 ms apart; each block has its own time, so flash-write pauses show as gaps between blocks.
+  The last block may be partial (the sample count says how many samples are valid).
+- **Behaviour:** recording runs at the 50 Hz telemetry cadence and continues without a connection; the sensor does not deep-sleep
+  while recording or uploading. Live telemetry pauses during an upload. A stopped session stays in flash across sleep and power
+  cycles until ERASE or the next START; a session cut by a power loss is recovered at the next boot (whole 4 KB sectors only).
+  Capacity on the XIAO default partition (1.4 MB): about 9,300 blocks, 77 minutes.
+- Code: firmware `SESSION LOG` section of `LiftIQ_BLE.ino`; app side `packages/liftiq-sensor/src/session-log-protocol.js` (tests
+  `test/session-log.test.js`). Golden INFO vector `info_session_firmware`.
 
 ## 7. Extension rules
 
@@ -150,3 +176,4 @@ that reads it (1.1.0 or later).
 |---|---|---|
 | 1.0 | before `s0.3` | telemetry (18 B, seq, persistent status, battery) + control `0x01`/`0x02` |
 | 1.1 | `liftiq-fw s0.3` | + INFO characteristic, + RAW capture characteristic and opcodes `0x10`-`0x15` (experimental) |
+| 1.2 | `liftiq-fw s0.5` | + SESSION characteristic (on-sensor session log, experimental), INFO capability bit 1 |
