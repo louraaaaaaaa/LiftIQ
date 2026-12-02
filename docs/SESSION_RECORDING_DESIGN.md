@@ -1,6 +1,6 @@
 # Session recording: hands-off, multi-set, multi-person (redesign)
 
-Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-3 done (2026-12-02; stage 2 compile-only, stage 3 with the simulator), stage 4 next
+Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-4 done (2026-12-02; stage 2 compile-only, stages 3-4 with the simulator), stage 5 (gym test) next
 Last reviewed: 2026-12-02
 Purpose: redesign of the sensor workflow on top of the openGym layout. Replaces the per-set "Record with sensor" flow (P1 spike,
 `docs/OPENGYM_INTEGRATION_DESIGN.md`) and the dev app's Train flow (`docs/UX_TRAIN_FLOW.md`).
@@ -75,7 +75,11 @@ fields already used by P1). The LiftIQ dev app becomes a test bench only.
    raw recording). Package: `BleClient` session characteristic (`onSessionChunk`, `writeSession`, `readSessionStatus`). Fork
    `vbt.unit: 'deg/s'` for tilt sets. Checked in the browser pane with the simulator: start, 4 sets, stop, lossy download,
    review (4 x 5 reps, Me/Miguel alternating), save fills the planned rows. The mount picker is a 3-way choice until stage 4.
-4. Machine models with spots (S4), one machine type at a time, starting with the two used on 2026-11-23 (lat pulldown arm, T-bar).
+4. DONE 2026-12-02 (simulator). Fork `machines.js` + `Machine3D.jsx` (three.js 0.170.0, lazy chunk): six machine types (cable stack,
+   lever lat pulldown, T-bar row, leg extension, lever chest/shoulder press, leg press sled) with 1-3 spots each; a spot gives the
+   mount and, on a lever, the distance from the pivot axis, used for an estimated linear speed (v = omega x r). Checked in the
+   browser with a rotating-arm simulator recording (lat pulldown, 4 x 8 reps by tilt). To refine: the leg press model; more machine
+   types (pec deck: arms swing about a vertical axis, which the tilt method cannot see, so only its stack spot should be offered).
 5. Gym test with two people.
 
 ## Decisions
