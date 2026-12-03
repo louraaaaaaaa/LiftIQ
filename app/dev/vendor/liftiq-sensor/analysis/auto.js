@@ -85,5 +85,8 @@ export function createAutoLiveCounter({ mount = 'auto', ...options } = {}) {
     get count() { return method() === 'tilt' ? tilt.count : pulse.count; },
     get ready() { return pulse.ready && tilt.ready; },
     get method() { return method(); },
+    /** Live velocity of the method in use: m/s (pulse) or deg/s (tilt). */
+    get velocity() { return method() === 'tilt' ? tilt.angularVelocity : pulse.velocity; },
+    get unit() { return method() === 'tilt' ? 'deg/s' : 'm/s'; },
   };
 }

@@ -1,8 +1,12 @@
 {
-  "sha": "7455efae41b330c265e7cd4b78dfa848e7ce5ebd",
-  "count": 1324,
-  "generatedAt": "2026-11-22T13:43:31.562Z",
-  "sourceUrl": "https://github.com/hasaneyldrm/exercises-dataset",
-  "dataLicense": "MIT",
-  "mediaNotice": "© Gym visual — https://gymvisual.com/"
+  "sha": "e6a95c28a6e3067bdd9b1188d5f37f448d528bd2",
+  "count": 5632,
+  "generatedAt": "2026-12-02T23:10:35.527Z",
+  "sourceUrl": "https://github.com/DuarteSantos8/openGym",
+  "sourcePath": "catalogue/exercises",
+  "detailBuckets": 16,
+  "textLicense": "ExerciseDB entries (x: 1) MIT, all other text AGPL-3.0 (openGym)",
+  "mediaNotice": "© Gym visual — https://gymvisual.com/",
+  "mediaRepo": "https://github.com/hasaneyldrm/exercises-dataset",
+  "mediaSha": "7455efae41b330c265e7cd4b78dfa848e7ce5ebd"
 }

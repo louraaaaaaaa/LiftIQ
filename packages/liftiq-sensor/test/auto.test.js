@@ -76,3 +76,26 @@ test('auto live counter: follows the pulse counter on a stack, the tilt counter 
     assert.equal(c.count, g.reps_excluding_from_rest, g.file);
   }
 });
+
+test('live velocity for the graph: m/s on a stack set (up and back), deg/s on a rotary set', () => {
+  const trace = (rows, mount) => {
+    const c = createAutoLiveCounter({ mount });
+    let max = 0;
+    let min = 0;
+    for (const r of rows) {
+      c.push({ t: r.elapsed_s, ax: r.ax_m_s2, ay: r.ay_m_s2, az: r.az_m_s2 });
+      max = Math.max(max, c.velocity);
+      min = Math.min(min, c.velocity);
+    }
+    return { c, max, min };
+  };
+  const s = trace(load(stackDir, stackGold.sets[0].file), 'stack');
+  assert.equal(s.c.unit, 'm/s');
+  assert.ok(s.max > 0.2 && s.max < 3, `stack peak ${s.max}`);
+  assert.ok(s.min < 0, 'the return stroke shows as negative velocity');
+  const r = trace(load(rot, gold.sets[0].file), 'auto');
+  assert.equal(r.c.method, 'tilt');
+  assert.equal(r.c.unit, 'deg/s');
+  assert.ok(r.max > 10 && r.max < 600, `rotary peak ${r.max}`);
+  assert.equal(createAutoLiveCounter().velocity, 0, 'zero before the counter is ready');
+});

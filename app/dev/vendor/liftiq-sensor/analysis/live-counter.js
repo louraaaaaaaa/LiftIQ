@@ -114,5 +114,7 @@ export function createLiveCounter(options = {}) {
     get count() { return count; },
     get ready() { return ready; },
     get pulses() { return pulses.slice(); },
+    /** Current estimated velocity along gravity (m/s, up positive; 0 until ready). For a live graph. */
+    get velocity() { return ready ? v : 0; },
   };
 }

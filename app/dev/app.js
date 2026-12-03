@@ -11,10 +11,12 @@ import { BleClient } from "./ble.js";
 import { SessionStorage, requestPersistentStorage } from "./storage.js";
 import { IdbWorkoutStorage, MemoryWorkoutStorage } from "./workout-storage.js";
 import { PHASES, WorkoutMachine, sanitizeSettings } from "./workout.js";
-import { SEED_EXERCISES, QUICK_EXERCISE, applyImageCredits, creditsEntries } from "./exercises.js";
-import { buildLibrary, facets, filterExercises, leanExercise, loadExerciseIndex } from "./exercise-db.js";
-import { isMediaEnabled, setMediaEnabled } from "./exercise-media.js";
-import { TrainView, inlineConfirm } from "./train-view.js";
+import { SEED_EXERCISES, applyImageCredits, creditsEntries, customExercise } from "./exercises.js";
+import { buildLibrary, leanExercise, loadExerciseIndex, loadExerciseDetails } from "./exercise-db.js";
+import { isMediaEnabled, setMediaEnabled, wireDatasetMedia } from "./exercise-media.js";
+import { ExerciseBrowser } from "./exercise-list.js";
+import { BoardView, renderHome, recentWorkouts, exerciseSheetHtml, workoutProgress } from "./board-view.js";
+import { HistoryView, inlineConfirm } from "./history-view.js";
 import { RestAlert } from "./rest-alert.js";
 import { analyzeByMount } from "./analysis/auto.js";
 import { describeInfo, describeBattery, NOTIFY_HZ } from "./protocol.js";
@@ -33,28 +35,28 @@ const elements = collectElements();
 const views = new Views(elements);
 const chart = new SignalChart(elements.telemetryChart);
 const tracker = new PacketTracker();
-const trainView = new TrainView();
 const restAlert = new RestAlert();
+const historyView = new HistoryView();
 const $ = (id) => document.getElementById(id);
 
 let storage = null;
 let workout = null;
 let workoutStorage = null;
 let customExercises = [];
-let pendingWorkout = null;
 let photos = null;
-let datasetRecords = []; // compact dataset records (exercise-db), empty when the index could not be loaded
+let datasetRecords = []; // compact catalogue records (exercise-db), empty when the index could not be loaded
 let datasetMeta = null;
-let library = []; // custom + seeds + dataset
+let library = []; // custom + seeds + catalogue
 let mediaEnabled = isMediaEnabled();
-const picker = { chip: "stack", bodyPart: "", target: "", equipment: "" };
 let lastByCache = {};
+let recentCache = [];
 let seedList = SEED_EXERCISES; // with default images once credits.json is loaded
 const stillness = createStillnessDetector();
 let connectionPending = false;
 let lastTelemetryAt = null;
 let batteryMillivolts = null;
 let sensorSettings = { customName: "", thresholds: { ...DEFAULT_REP_THRESHOLDS } };
+let sheetExercise = null; // the exercise shown in the details sheet
 
 function sensorDisplayName() {
   return sensorSettings.customName || ble.name || LEGACY_DEVICE_NAME;
@@ -116,6 +118,16 @@ function handleDisconnect() {
   workout?.setReadiness({ ready: false, still: false, stillS: 0, progress: 0 });
   views.resetLive();
   renderDevice();
+  renderTrain();
+}
+
+function batteryText() {
+  const battery = describeBattery(batteryMillivolts);
+  return battery.kind === "ok" ? `${battery.percent}%` : "";
+}
+
+function ctx() {
+  return { connected: machine.connected, connecting: connectionPending, sensorName: sensorDisplayName(), batteryText: batteryText() };
 }
 
 function render(snap = machine.snapshot()) {
@@ -125,17 +137,16 @@ function render(snap = machine.snapshot()) {
   views.renderLab(rawMachine.snapshot(), liveSetActive());
 }
 
-function batteryText() {
-  const battery = describeBattery(batteryMillivolts);
-  return battery.kind === "ok" ? `${battery.percent}%` : "";
-}
-
 function renderTrain() {
   if (!workout) return;
-  trainView.render(workout.snapshot(), {
-    connected: machine.connected, canStart: machine.snapshot().canStart && !rawMachine.busy,
-    connecting: connectionPending, sensorName: sensorDisplayName(), batteryText: batteryText(),
-  });
+  const snap = workout.snapshot();
+  const c = ctx();
+  board.render(snap, c);
+  board.renderLive(snap, c);
+  board.renderReview(snap);
+  board.renderRest(snap);
+  renderHome({ snap, ctx: c, recent: recentCache });
+  document.body.dataset.phase = snap.phase;
 }
 
 function renderDevice() {
@@ -176,6 +187,11 @@ async function connectSensor() {
   connectionPending = false;
   render();
   renderDevice();
+}
+
+function toggleConnection() {
+  if (ble.isConnected()) ble.disconnect();
+  else if (!connectionPending) void connectSensor();
 }
 
 // ---- sensor settings -------------------------------------------------------
@@ -256,15 +272,20 @@ function deleteSet(set, anchor) {
 
 async function doDeleteSet(set) {
   try {
+    if (workout?.workout?.id === set.workoutId) { // a set of the running workout: undo its row instead
+      const b = workout.workout.blocks.find((x) => x.setIds.includes(set.id));
+      const idx = b?.plan?.findIndex((r) => r.setId === set.id) ?? -1;
+      if (b && idx >= 0) { await workout.undoRow(b.id, idx); await refreshHistory(); return; }
+    }
     await workoutStorage.deleteSet(set.id);
     const w = await workoutStorage.getWorkout(set.workoutId);
     if (w) {
-      w.blocks = w.blocks.map((b) => ({ ...b, setIds: b.setIds.filter((id) => id !== set.id) })).filter((b) => b.setIds.length);
+      w.blocks = w.blocks.map((b) => ({ ...b, setIds: b.setIds.filter((id) => id !== set.id), plan: b.plan?.map((r) => (r.setId === set.id ? { ...r, setId: null } : r)) })).filter((b) => b.setIds.length);
       if (w.blocks.length) await workoutStorage.saveWorkout(w);
       else await workoutStorage.deleteWorkout(w.id);
     }
     await refreshHistory();
-    void refreshHome();
+    void refreshLibrary();
   } catch (error) {
     views.showError(error.message);
   }
@@ -291,25 +312,31 @@ async function refreshRawList() {
 }
 
 async function refreshHistory() {
-  if (!storage || !workoutStorage) return;
+  if (!workoutStorage) return;
   try {
-    trainView.renderWorkoutHistory(await workoutStorage.getWorkouts(), await workoutStorage.getSets(), {
+    const [workouts, sets] = [await workoutStorage.getWorkouts(), await workoutStorage.getSets()];
+    const running = workout?.workout?.id;
+    recentCache = recentWorkouts(workouts.filter((w) => w.id !== running), sets);
+    historyView.render(workouts, sets, {
       onDownload: downloadSet,
       onDelete: deleteSet,
       loadSamples: (id) => workoutStorage.getSamples(id),
       analyze: analyzeByMount,
     });
-    views.renderHistory(await storage.getAll(), {
-      onDownload: downloadCsv,
-      onDelete: (saved, anchor) => inlineConfirm(anchor, "Delete this set?", async () => {
-        try {
-          await storage.delete(saved.id);
-          await refreshHistory();
-        } catch (error) {
-          views.showError(error.message);
-        }
-      }),
-    });
+    if (storage) {
+      views.renderHistory(await storage.getAll(), {
+        onDownload: downloadCsv,
+        onDelete: (saved, anchor) => inlineConfirm(anchor, "Delete this set?", async () => {
+          try {
+            await storage.delete(saved.id);
+            await refreshHistory();
+          } catch (error) {
+            views.showError(error.message);
+          }
+        }),
+      });
+    }
+    renderTrain();
   } catch (error) {
     views.showError(error.message);
   }
@@ -322,69 +349,250 @@ function renderCredits(credits) {
     const li = document.createElement("li");
     const license = Object.assign(document.createElement("a"), { textContent: c.license, href: c.licenseUrl, target: "_blank", rel: "noopener noreferrer" });
     const source = Object.assign(document.createElement("a"), { textContent: "Wikimedia Commons", href: c.sourceUrl, target: "_blank", rel: "noopener noreferrer" });
-    li.append(Object.assign(document.createElement("b"), { textContent: `\u201C${c.title}\u201D` }), ` by ${c.author}. `, source, " \u00B7 ", license, `. Used for: ${c.usedFor.join(", ")}. Modified: ${c.changes}`);
+    li.append(Object.assign(document.createElement("b"), { textContent: `“${c.title}”` }), ` by ${c.author}. `, source, " · ", license, `. Used for: ${c.usedFor.join(", ")}. Modified: ${c.changes}`);
     list.append(li);
   }
 }
 
-// ---- train: exercise list ---------------------------------------------------------
-async function refreshHome() {
-  if (!workout) return;
+// ---- exercise library ---------------------------------------------------------------
+const media = () => ({ enabled: mediaEnabled, sha: datasetMeta?.mediaSha ?? null });
+
+async function refreshLibrary() {
   try { customExercises = await workoutStorage.getExercises(); } catch { customExercises = []; }
   customExercises.sort((x, y) => x.name.localeCompare(y.name));
   library = buildLibrary({ seeds: seedList, custom: customExercises, records: datasetRecords });
   try { lastByCache = await workout.lastByExercise(); } catch { lastByCache = {}; /* history unavailable */ }
-  renderPicker();
+  const data = { library, lastBy: lastByCache, photos: photos?.map ?? new Map(), media: media() };
+  exBrowser.setData(data);
+  picker.setData(data);
+  board.setLibrary(library);
+  board.setPhotos(photos?.map ?? new Map());
+  board.setMedia(media());
+  renderTrain();
 }
 
-function renderPicker() {
-  const query = $("exerciseSearch").value;
-  const filtering = Boolean(query.trim() || picker.bodyPart || picker.target || picker.equipment);
-  const list = filterExercises(library, { ...picker, query, lastBy: lastByCache });
-  const recent = filtering ? [] : library.filter((e) => lastByCache[e.id]).sort((a, b) => String(lastByCache[b.id].startedAt).localeCompare(String(lastByCache[a.id].startedAt))).slice(0, 4);
-  trainView.setPhotos(photos?.map ?? new Map());
-  trainView.setLibrary(library);
-  trainView.setMedia({ enabled: mediaEnabled, sha: datasetMeta?.sha ?? null });
-  trainView.setExercises(list, lastByCache, { recent });
-  const name = query.trim().replace(/\s+/g, " ").slice(0, 60);
-  const known = library.some((e) => e.name.toLowerCase() === name.toLowerCase());
-  trainView.setNewMachine(name && !known ? name : "");
-  $("filterSummary").textContent = [picker.bodyPart, picker.target, picker.equipment].filter(Boolean).join(" · ");
+// ---- pages, sheets and the Android back button ----------------------------------------
+function showPage(name) {
+  views.showPage(name);
+  window.scrollTo?.({ top: 0 });
+  if (name === "history") void refreshHistory();
+  if (name === "workout") chart.schedule();
 }
 
-function fillFilterOptions() {
-  const f = facets(library);
-  const fill = (id, values, current) => {
-    const select = $(id);
-    const keep = select.value || current;
-    select.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: "Any" }),
-      ...values.map((v) => Object.assign(document.createElement("option"), { value: v, textContent: v[0].toUpperCase() + v.slice(1) })));
-    select.value = values.includes(keep) ? keep : "";
+const sheets = {
+  picker: [$("pickerSheet"), $("pickerBackdrop")],
+  exercise: [$("exerciseSheet"), $("exerciseBackdrop")],
+};
+function openSheet(name) {
+  const [sheet, backdrop] = sheets[name];
+  sheet.hidden = false;
+  backdrop.hidden = false;
+  document.body.classList.add("sheet-open");
+  history.pushState({ liftiq: "sheet", name }, "");
+}
+function closeSheet(name, { fromPop = false } = {}) {
+  const [sheet, backdrop] = sheets[name];
+  if (sheet.hidden) return;
+  sheet.hidden = true;
+  backdrop.hidden = true;
+  document.body.classList.toggle("sheet-open", Object.values(sheets).some(([s]) => !s.hidden));
+  if (!fromPop && history.state?.liftiq === "sheet") history.back();
+}
+for (const name of Object.keys(sheets)) sheets[name][1].addEventListener("click", () => closeSheet(name));
+$("pickerClose").addEventListener("click", () => closeSheet("picker"));
+$("exSheetClose").addEventListener("click", () => closeSheet("exercise"));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  if (!sheets.exercise[0].hidden) closeSheet("exercise");
+  else if (!sheets.picker[0].hidden) closeSheet("picker");
+});
+
+// Back: closes a sheet; during a set or the review it asks first (the set is never lost by accident).
+history.replaceState({ liftiq: "base" }, "");
+window.addEventListener("popstate", () => {
+  for (const name of ["exercise", "picker"]) {
+    if (!sheets[name][0].hidden) { closeSheet(name, { fromPop: true }); return; }
+  }
+  if (!workout) return;
+  if (workout.phase === PHASES.SET) { workout.requestConfirm("cancel-set"); history.pushState({ liftiq: "guard" }, ""); return; }
+  if (workout.phase === PHASES.REVIEW) { workout.requestConfirm("discard-set"); history.pushState({ liftiq: "guard" }, ""); return; }
+  if (workout.phase === PHASES.SETUP && workout.arming) { void workout.startSet(); history.pushState({ liftiq: "guard" }, ""); }
+});
+
+// ---- the workout board ----------------------------------------------------------------
+async function startOrContinue() {
+  restAlert.prime();
+  if (!workout.workout) await workout.startWorkout();
+  showPage("workout");
+  if (!workout.workout.blocks.length) openPicker();
+}
+
+function openPicker() {
+  picker.reset({ chip: "sensor" });
+  openSheet("picker");
+  setTimeout(() => picker.focus(), 50);
+}
+
+async function addToWorkout(e) {
+  restAlert.prime();
+  await workout.addBlock(leanExercise(e));
+  closeSheet("picker");
+  closeSheet("exercise");
+  showPage("workout");
+  requestAnimationFrame(() => $("boardCards").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "center" }));
+}
+
+async function createCustom(name) {
+  const clean = String(name ?? "").trim().slice(0, 60);
+  if (!clean) return;
+  const known = [...customExercises, ...seedList].find((e) => e.name.toLowerCase() === clean.toLowerCase());
+  let e = known;
+  if (!e) {
+    e = customExercise(clean, "");
+    try { await workoutStorage.saveExercise(e); } catch (error) { views.showError(`Your machine was not saved: ${error.message}`); }
+  }
+  await refreshLibrary();
+  await addToWorkout(library.find((x) => x.id === e.id) || e);
+}
+
+function confirmOnBoard(text, onYes) {
+  const row = $("wkConfirm");
+  $("wkConfirmText").textContent = text;
+  row.hidden = false;
+  row.scrollIntoView({ block: "nearest" });
+  $("wkConfirmNo").focus();
+  const done = (yes) => {
+    row.hidden = true;
+    $("wkConfirmYes").onclick = null;
+    $("wkConfirmNo").onclick = null;
+    if (yes) onYes();
   };
-  fill("filterBodyPart", f.bodyParts, picker.bodyPart);
-  fill("filterTarget", f.targets, picker.target);
-  fill("filterEquipment", f.equipment, picker.equipment);
+  $("wkConfirmYes").onclick = () => done(true);
+  $("wkConfirmNo").onclick = () => done(false);
 }
 
-function loadTrainSettings() {
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(TRAIN_SETTINGS_KEY) || "null"); } catch { /* ignore */ }
-  return sanitizeSettings(raw);
+const board = new BoardView({
+  stepWeight: (b, i, d) => void workout.stepRowWeight(b, i, d),
+  stepReps: (b, i, d) => void workout.stepRowReps(b, i, d),
+  setRow: (b, i, v) => void workout.setRow(b, i, v),
+  tick: (b, i) => { restAlert.prime(); void workout.logRow(b, i); },
+  undo: (b, i, btn) => {
+    const set = workout.snapshot().boardSets[workout.workout.blocks.find((x) => x.id === b)?.plan?.[i]?.setId];
+    const what = set?.repsSource === "manual" ? "Undo this set?" : "Undo this set? Its sensor recording is deleted.";
+    inlineConfirm(btn, what, () => void workout.undoRow(b, i));
+  },
+  record: (b, i) => {
+    restAlert.prime();
+    views.resetElapsed();
+    views.resetLive();
+    chart.clear();
+    history.pushState({ liftiq: "guard" }, "");
+    void workout.recordRow(b, i);
+  },
+  addRow: (b) => void workout.addRow(b),
+  removeRow: (b, i) => void workout.removeRow(b, i),
+  removeBlock: (b, btn) => {
+    const block = workout.workout.blocks.find((x) => x.id === b);
+    const n = block?.setIds.length || 0;
+    const text = n ? `Remove ${block.exerciseName} and its ${n} saved ${n === 1 ? "set" : "sets"}?` : `Remove ${block?.exerciseName}?`;
+    inlineConfirm(btn, text, async () => { await workout.removeBlock(b); void refreshHistory(); });
+  },
+  openExercise: (b) => {
+    const block = workout.workout.blocks.find((x) => x.id === b);
+    const e = library.find((x) => x.id === block?.exerciseId) || block?.exercise;
+    if (e) openExerciseSheet(e, { inWorkout: true });
+  },
+  connect: () => toggleConnection(),
+});
+
+const exBrowser = new ExerciseBrowser($("exBrowser"), {
+  mode: "browse", chip: "all",
+  onOpen: (e) => openExerciseSheet(e),
+  onCount: (n) => { $("exCount").textContent = `${n.toLocaleString("en")} exercises`; },
+});
+const picker = new ExerciseBrowser($("pickerBrowser"), {
+  mode: "pick", chip: "sensor",
+  onAdd: (e) => void addToWorkout(e),
+  onCreate: (name) => void createCustom(name),
+});
+
+function openExerciseSheet(e, { inWorkout = false } = {}) {
+  sheetExercise = e;
+  const body = $("exSheetBody");
+  const draw = (details) => {
+    if (sheetExercise !== e) return;
+    body.innerHTML = exerciseSheetHtml(e, { photo: photos?.map.get(e.id), media: media(), details });
+  };
+  draw(e.ds?.steps?.length ? { description: e.ds.description, steps: e.ds.steps } : null);
+  if (e.ds && !e.ds.steps?.length) {
+    loadExerciseDetails(e.ds.id).then((d) => {
+      if (d) { e.ds.steps = d.steps; e.ds.description = d.description; }
+      draw(d || { description: "", steps: [] });
+    });
+  }
+  $("exSheetAdd").hidden = inWorkout;
+  $("exSheetAdd").textContent = workout.workout ? "Add to workout" : "Start a workout with it";
+  $("removePhotoButton").hidden = !photos?.map.get(e.id);
+  $("exSheetRemove").hidden = !e.custom;
+  $("photoMessage").textContent = "Your own photo is shown instead of the picture and stays on this device.";
+  openSheet("exercise");
 }
+wireDatasetMedia($("exSheetBody"));
+$("exSheetAdd").addEventListener("click", async () => {
+  if (!sheetExercise) return;
+  if (!workout.workout) await workout.startWorkout();
+  await addToWorkout(sheetExercise);
+});
+$("exSheetRemove").addEventListener("click", () => {
+  const e = sheetExercise;
+  inlineConfirm($("exSheetRemove"), `Remove "${e.name}" and its photo from your machines? Saved sets keep their name.`, async () => {
+    await photos?.remove(e.id).catch(() => {});
+    await workout.deleteCustomExercise(e.id);
+    closeSheet("exercise");
+    await refreshLibrary();
+  });
+});
+
+// machine photos (own photos only, downscaled to <= 800 px JPEG, stored locally)
+async function onPhotoChosen(input) {
+  const file = input.files?.[0];
+  input.value = "";
+  const e = sheetExercise;
+  if (!file || !e || !photos) return;
+  $("photoMessage").textContent = "Saving photo…";
+  try {
+    await photos.set(e.id, file);
+    $("photoMessage").textContent = "Photo saved on this device.";
+  } catch (error) {
+    $("photoMessage").textContent = `Could not use this photo: ${error.message}`;
+  }
+  $("removePhotoButton").hidden = !photos.map.get(e.id);
+  await refreshLibrary();
+  openExerciseSheetBody(e);
+}
+function openExerciseSheetBody(e) {
+  $("exSheetBody").innerHTML = exerciseSheetHtml(e, { photo: photos?.map.get(e.id), media: media(), details: e.ds?.steps?.length ? { description: e.ds.description, steps: e.ds.steps } : null });
+}
+$("takePhotoButton").addEventListener("click", () => $("photoCamera").click());
+$("pickPhotoButton").addEventListener("click", () => $("photoGallery").click());
+$("photoCamera").addEventListener("change", (event) => void onPhotoChosen(event.target));
+$("photoGallery").addEventListener("change", (event) => void onPhotoChosen(event.target));
+$("removePhotoButton").addEventListener("click", async () => {
+  const e = sheetExercise;
+  try { await photos.remove(e.id); $("photoMessage").textContent = "Photo removed."; } catch (error) { $("photoMessage").textContent = error.message; }
+  $("removePhotoButton").hidden = true;
+  await refreshLibrary();
+  openExerciseSheetBody(e);
+});
 
 // ---- UI events --------------------------------------------------------------
-elements.connectButton.addEventListener("click", () => {
-  if (ble.isConnected()) ble.disconnect();
-  else void connectSensor();
-});
-elements.stopButton.addEventListener("click", () => void workout?.stopSet());
+elements.connectButton.addEventListener("click", toggleConnection);
+$("homeConnectButton").addEventListener("click", toggleConnection);
+$("wkConnect").addEventListener("click", toggleConnection);
 elements.calibrationCancelButton.addEventListener("click", () => void machine.stop());
 elements.retryCalibrationButton.addEventListener("click", () => void machine.retryCalibration());
 elements.continueSetButton.addEventListener("click", () => machine.continueSet());
-elements.calibrateButton.addEventListener("click", () => {
-  views.showPage("workout");
-  void machine.startSet({ calibrateOnly: true });
-});
+elements.calibrateButton.addEventListener("click", () => void machine.startSet({ calibrateOnly: true }));
 rawMachine.subscribe(() => render());
 elements.labArmButton.addEventListener("click", () => void rawMachine.arm());
 elements.labStartButton.addEventListener("click", () => void rawMachine.start());
@@ -410,16 +618,16 @@ elements.labSaveButton.addEventListener("click", async () => {
   }
 });
 elements.dismissErrorButton.addEventListener("click", () => machine.clearError());
-elements.workoutTab.addEventListener("click", () => { views.showPage("workout"); chart.schedule(); });
-elements.historyTab.addEventListener("click", () => { views.showPage("history"); void refreshHistory(); });
-elements.sensorTab.addEventListener("click", () => views.showPage("sensor"));
+elements.homeTab.addEventListener("click", () => showPage("home"));
+elements.workoutTab.addEventListener("click", () => void startOrContinue());
+elements.exercisesTab.addEventListener("click", () => showPage("exercises"));
+elements.historyTab.addEventListener("click", () => showPage("history"));
+elements.sensorTab.addEventListener("click", () => showPage("sensor"));
+$("homeStartButton").addEventListener("click", () => void startOrContinue());
+$("homeHistoryLink").addEventListener("click", () => showPage("history"));
 elements.sensorSettingsForm.addEventListener("submit", (event) => void saveSensorSettings(event));
-
-// ---- train events -------------------------------------------------------------------
-const num = (id) => ($(id).value === "" ? null : Number($(id).value));
-$("readyConnectButton").addEventListener("click", () => { if (!ble.isConnected()) void connectSensor(); });
 elements.connPanelButton.addEventListener("click", () => ble.disconnect());
-// Header status: connects when no sensor is connected, otherwise opens the small panel with Disconnect.
+// Status pill: connects when no sensor is connected, otherwise opens the small panel with Disconnect.
 elements.sensorStatus.addEventListener("click", () => {
   if (!ble.isConnected()) { if (!connectionPending) void connectSensor(); return; }
   const open = elements.connPanel.hidden;
@@ -427,159 +635,69 @@ elements.sensorStatus.addEventListener("click", () => {
   elements.sensorStatus.setAttribute("aria-expanded", String(open));
 });
 
-// Browser/Android back button = one stage back (never leaves the app mid-workout, never loses data)
-let lastStageKey = "machine";
-let popping = false;
-const stageKey = (snap) => (snap.phase === PHASES.SUMMARY ? "summary" : snap.stage);
-function navBack() {
-  if (history.state?.liftiq) history.back();
-  else void workout.back();
-}
-window.addEventListener("popstate", async () => {
-  if (!workout || workout.phase === PHASES.HOME) return;
-  popping = true;
-  const result = await workout.back();
-  if (result === "confirm" || result === "stay") history.pushState({ liftiq: true, key: lastStageKey }, "");
-  popping = false;
+// workout header
+$("wkCollapse").addEventListener("click", () => showPage("home"));
+$("wkAddExercise").addEventListener("click", () => openPicker());
+$("wkMenuButton").addEventListener("click", () => {
+  const menu = $("wkMenu");
+  menu.hidden = !menu.hidden;
+  $("wkMenuButton").setAttribute("aria-expanded", String(!menu.hidden));
 });
-
-$("backButton").addEventListener("click", navBack);
-$("confirmYes").addEventListener("click", () => void workout.answerConfirm(true));
-$("confirmNo").addEventListener("click", () => void workout.answerConfirm(false));
-let searchTimer = 0;
-$("exerciseSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderPicker, 120); });
-for (const chip of $("pickerChips").querySelectorAll("[data-chip]")) {
-  chip.addEventListener("click", () => {
-    picker.chip = chip.dataset.chip;
-    for (const c of $("pickerChips").querySelectorAll("[data-chip]")) c.setAttribute("aria-pressed", String(c === chip));
-    renderPicker();
+$("wkDiscard").addEventListener("click", () => {
+  $("wkMenu").hidden = true;
+  const { done } = workoutProgress(workout.workout, workout.snapshot().boardSets);
+  confirmOnBoard(done ? `Discard this workout and its ${done} saved ${done === 1 ? "set" : "sets"}?` : "Discard this workout?", async () => {
+    await workout.discardWorkout();
+    await refreshHistory();
+    showPage("home");
   });
-}
-for (const [id, key] of [["filterBodyPart", "bodyPart"], ["filterTarget", "target"], ["filterEquipment", "equipment"]]) {
-  $(id).addEventListener("change", () => { picker[key] = $(id).value; renderPicker(); });
-}
-$("quickSetButton").addEventListener("click", () => { restAlert.prime(); void workout.selectExercise(QUICK_EXERCISE); });
-function pickMachine(event) {
-  if (event.target.closest("a")) return; // attribution links open the source, they do not pick the exercise
-  const card = event.target.closest("[data-id]");
-  if (!card) return;
-  restAlert.prime();
-  const exercise = library.find((e) => e.id === card.dataset.id);
-  if (exercise) void workout.selectExercise(leanExercise(exercise));
-}
-$("exerciseList").addEventListener("click", pickMachine);
-$("recentList").addEventListener("click", pickMachine);
-$("addCustomButton").addEventListener("click", async () => {
-  restAlert.prime();
-  const ok = await workout.selectCustom($("addCustomButton").dataset.name, "", [...customExercises, ...seedList]);
-  if (ok) { $("exerciseSearch").value = ""; renderPicker(); }
 });
-$("renameExerciseButton").addEventListener("click", () => void workout.renameExercise($("exerciseNameEdit").value));
-$("weightMinus").addEventListener("click", () => workout.stepWeight(-1));
-$("weightPlus").addEventListener("click", () => workout.stepWeight(1));
-$("weightInput").addEventListener("input", () => workout.setWeight(num("weightInput")));
-$("setNote").addEventListener("input", () => workout.setNote($("setNote").value));
-$("continueButton").addEventListener("click", () => workout.continueToReady());
-$("changeMachineButton").addEventListener("click", () => void workout.changeMachine());
-$("removeMachineButton").addEventListener("click", () => {
-  const exercise = workout.exercise;
-  inlineConfirm($("removeMachineButton"), `Remove "${exercise.name}" and its photo from your machines?`, async () => {
-    await photos?.remove(exercise.id).catch(() => {});
-    await workout.deleteCustomExercise(exercise.id);
-    await workout.changeMachine();
-    await refreshHome();
+$("wkFinish").addEventListener("click", () => {
+  const { done, total } = workoutProgress(workout.workout, workout.snapshot().boardSets);
+  const left = total - done;
+  confirmOnBoard(left ? `Finish now? ${left} planned ${left === 1 ? "set is" : "sets are"} not done and will be dropped.` : "Finish the workout?", async () => {
+    await workout.finishWorkout();
+    await refreshHistory();
+    await refreshLibrary();
+    showPage("history");
   });
 });
 
-// machine photos (own photos only, downscaled to <= 800 px JPEG, stored locally)
-async function onPhotoChosen(input) {
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || !workout.exercise || !photos) return;
-  trainView.showPhotoMessage("Saving photo…");
-  try {
-    await photos.set(workout.exercise.id, file);
-    trainView.showPhotoMessage("Photo saved on this device.");
-  } catch (error) {
-    trainView.showPhotoMessage(`Could not use this photo: ${error.message}`);
-  }
-  trainView.setPhotos(photos.map);
-  renderTrain();
-  void refreshHome();
-}
-$("takePhotoButton").addEventListener("click", () => $("photoCamera").click());
-$("pickPhotoButton").addEventListener("click", () => $("photoGallery").click());
-$("photoCamera").addEventListener("change", (event) => void onPhotoChosen(event.target));
-$("photoGallery").addEventListener("change", (event) => void onPhotoChosen(event.target));
-$("removePhotoButton").addEventListener("click", async () => {
-  try { await photos.remove(workout.exercise.id); trainView.showPhotoMessage("Photo removed."); } catch (error) { trainView.showPhotoMessage(error.message); }
-  trainView.setPhotos(photos.map);
-  renderTrain();
-  void refreshHome();
+// live set
+elements.stopButton.addEventListener("click", () => void workout.stopSet());
+$("cancelSetButton").addEventListener("click", () => {
+  if (workout.phase === PHASES.SETUP && workout.arming) void workout.startSet(); // second press cancels the waiting set
+  else workout.requestConfirm("cancel-set");
 });
+$("liveConfirmYes").addEventListener("click", () => void workout.answerConfirm(true));
+$("liveConfirmNo").addEventListener("click", () => void workout.answerConfirm(false));
 
-$("startSetButton").addEventListener("click", () => {
-  restAlert.prime();
-  views.resetElapsed();
-  views.resetLive();
-  chart.clear();
-  void workout.startSet();
-});
-$("cancelSetButton").addEventListener("click", () => workout.requestConfirm("cancel-set"));
+// review
 $("reviewMountSelect").addEventListener("change", () => {
   if (!workout.setMount($("reviewMountSelect").value)) return;
   try { localStorage.setItem(TRAIN_SETTINGS_KEY, JSON.stringify(workout.settings)); } catch { /* ignore */ }
 });
 $("includeSetupToggle").addEventListener("change", () => workout.setIncludeSetup($("includeSetupToggle").checked));
+const num = (id) => ($(id).value === "" ? null : Number($(id).value));
 $("reviewWeightMinus").addEventListener("click", () => workout.stepWeight(-1));
 $("reviewWeightPlus").addEventListener("click", () => workout.stepWeight(1));
 $("reviewWeightInput").addEventListener("input", () => workout.setWeight(num("reviewWeightInput")));
-$("editCountButton").addEventListener("click", () => {
-  trainView.showEditor($("repEditor").hidden, workout.snapshot().review?.count ?? 0);
-});
 $("repMinus").addEventListener("click", () => workout.stepCount(-1));
 $("repPlus").addEventListener("click", () => workout.stepCount(1));
-$("repEditInput").addEventListener("input", () => { const n = num("repEditInput"); if (n !== null) workout.editCount(n); });
 $("confirmRepsButton").addEventListener("click", () => { restAlert.prime(); void workout.confirmSet(); });
 $("discardSetButton").addEventListener("click", () => workout.requestConfirm("discard-set"));
+$("reviewConfirmYes").addEventListener("click", () => void workout.answerConfirm(true));
+$("reviewConfirmNo").addEventListener("click", () => void workout.answerConfirm(false));
+
+// rest dock
 $("restMinus").addEventListener("click", () => workout.shortenRest());
 $("restPlus").addEventListener("click", () => workout.extendRest());
-$("skipRestButton").addEventListener("click", () => workout.skipRest());
-$("nextSetButton").addEventListener("click", () => void workout.nextSet());
-$("finishExerciseButton").addEventListener("click", () => void workout.finishExercise());
-$("addExerciseButton").addEventListener("click", () => void workout.addExercise());
-async function finishWorkoutFlow() {
-  await workout.finishWorkout();
-  await refreshHistory();
-  await refreshHome();
-}
-$("finishWorkoutButton").addEventListener("click", () => void finishWorkoutFlow());
-$("finishWorkoutHomeButton").addEventListener("click", () => void finishWorkoutFlow());
-$("resumeWorkoutButton").addEventListener("click", async () => {
-  if (await workout.resume()) { pendingWorkout = null; trainView.renderResume(null); }
-});
-$("discardWorkoutButton").addEventListener("click", () => {
-  $("resumeActions").hidden = true;
-  $("resumeConfirm").hidden = false;
-  $("discardWorkoutNo").focus();
-});
-$("discardWorkoutNo").addEventListener("click", () => {
-  $("resumeConfirm").hidden = true;
-  $("resumeActions").hidden = false;
-  $("discardWorkoutButton").focus();
-});
-$("discardWorkoutYes").addEventListener("click", async () => {
-  await workout.discardPending();
-  pendingWorkout = null;
-  $("resumeConfirm").hidden = true;
-  $("resumeActions").hidden = false;
-  trainView.renderResume(null);
-});
+$("restDone").addEventListener("click", () => void workout.endRest());
+
 elements.exerciseMediaToggle.checked = mediaEnabled;
 elements.exerciseMediaToggle.addEventListener("change", () => {
   mediaEnabled = setMediaEnabled(elements.exerciseMediaToggle.checked);
-  renderPicker();
-  render();
+  void refreshLibrary();
 });
 elements.trainSettingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -596,20 +714,23 @@ function applyDevTools(enabled) {
   elements.signalSection.hidden = !enabled;
   elements.thresholdFields.hidden = !enabled;
   if (enabled) chart.schedule();
-  if (!enabled && !elements.labPage.hidden) views.showPage("sensor");
+  if (!enabled && !elements.labPage.hidden) showPage("sensor");
 }
 elements.devToolsToggle.addEventListener("change", () => applyDevTools(setDevToolsEnabled(elements.devToolsToggle.checked)));
-elements.openLabButton.addEventListener("click", () => { views.showPage("lab"); void refreshRawList(); });
-elements.labBackButton.addEventListener("click", () => views.showPage("sensor"));
+elements.openLabButton.addEventListener("click", () => { showPage("lab"); void refreshRawList(); });
+elements.labBackButton.addEventListener("click", () => showPage("sensor"));
 applyDevTools(isDevToolsEnabled());
 
 // ---- periodic UI refresh ------------------------------------------------------
+let lastClock = 0;
 setInterval(() => {
   const now = Date.now();
   views.updateElapsed(now);
   views.updateCalibrationProgress(now);
   if (workout?.tick()) renderTrain();
-  if (workout?.phase === PHASES.REST) trainView.renderRest(workout.snapshot());
+  if (workout?.phase === PHASES.REST) board.renderRest(workout.snapshot());
+  if (workout?.phase === PHASES.SETUP && workout.arming) board.renderLive(workout.snapshot(), ctx());
+  if (now - lastClock >= 1000 && workout?.workout) { lastClock = now; board.renderClock(workout.workout); }
   renderDevice();
   views.renderDebug(tracker.snapshot(), machine.snapshot(), batteryMillivolts);
 }, 250);
@@ -620,6 +741,7 @@ document.documentElement.dataset.channel = CHANNEL;
 elements.appVersion.textContent = `v${APP_VERSION}`;
 if (elements.devBadge) elements.devBadge.hidden = CHANNEL !== "dev";
 loadSensorSettings();
+showPage("home");
 
 if (!window.isSecureContext) {
   elements.browserNotice.hidden = false;
@@ -645,6 +767,11 @@ try {
   views.showError(`Local app storage could not be opened: ${error.message}. Sets will not be saved after you close the app.`);
 }
 
+function loadTrainSettings() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(TRAIN_SETTINGS_KEY) || "null"); } catch { /* ignore */ }
+  return sanitizeSettings(raw);
+}
 const trainSettings = loadTrainSettings();
 elements.restSetting.value = trainSettings.restS;
 elements.stepSetting.value = trainSettings.stepKg;
@@ -667,41 +794,29 @@ try { // default machine images + credits (optional: pictograms are the fallback
   console.warn(`Machine image credits not loaded: ${error.message}`);
   elements.creditsList.innerHTML = "<li class=\"muted\">No images loaded.</li>";
 }
-try { // open exercise dataset index (optional: the seed machines work without it)
+try { // the exercise catalogue (optional: the seed machines work without it)
   const { meta, records } = await loadExerciseIndex();
   datasetRecords = records;
   datasetMeta = meta;
   const note = document.getElementById("datasetMeta");
-  if (note) note.textContent = `${meta.count} exercises, dataset commit ${meta.sha.slice(0, 7)}.`;
+  if (note) note.textContent = `${meta.count.toLocaleString("en")} exercises, catalogue commit ${meta.sha.slice(0, 7)}.`;
 } catch (error) {
   console.warn(`Exercise index not loaded: ${error.message}`);
 }
-library = buildLibrary({ seeds: seedList, custom: [], records: datasetRecords });
-fillFilterOptions();
 await photos.init().catch(() => {});
 let lastWorkoutPhase = null;
 workout.subscribe((snap) => {
   render();
-  const key = stageKey(snap);
-  if (key !== lastStageKey) {
-    if (!popping && key !== "machine") history.pushState({ liftiq: true, key }, "");
-    lastStageKey = key;
-    if (key === "ready") chart.schedule();
-  }
-  document.body.dataset.stage = key;
-  // Starting a new workout replaces the stored unfinished one, so the resume banner no longer applies.
-  if (pendingWorkout && snap.phase !== PHASES.HOME) { pendingWorkout = null; trainView.renderResume(null); }
   if (snap.phase !== lastWorkoutPhase) {
-    if (snap.phase === PHASES.HOME) void refreshHome();
-    if ([PHASES.REST, PHASES.SUMMARY].includes(snap.phase)) void refreshHistory();
+    if (snap.phase === PHASES.REST) { void refreshHistory(); void refreshLibrary(); }
     lastWorkoutPhase = snap.phase;
   }
 });
 try {
-  pendingWorkout = await workout.pendingWorkout();
-  trainView.renderResume(pendingWorkout);
-  await refreshHome();
-  if (storage) { await refreshHistory(); await refreshRawList(); }
+  if (await workout.pendingWorkout()) await workout.resume(); // an unfinished workout simply continues
+  await refreshLibrary();
+  await refreshHistory();
+  if (storage) await refreshRawList();
 } catch (error) {
   views.showError(`Could not load saved data: ${error.message}`);
 }
@@ -718,4 +833,4 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 
 // Dev channel only: handle for manual UI tests in the browser (fake sensor packets). Not in stable.
-if (CHANNEL === "dev") window.__liftiq = { workout, machine, stillness, rawMachine, views, trainView, photos, tracker };
+if (CHANNEL === "dev") window.__liftiq = { workout, machine, stillness, rawMachine, views, board, photos, tracker };

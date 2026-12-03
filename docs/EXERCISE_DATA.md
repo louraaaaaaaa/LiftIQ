@@ -2,7 +2,9 @@
 
 Status: reference
 Last reviewed: 2026-11-23
-Purpose: exercise dataset, media licence status and the runtime-link rules used by the dev app. Reference implementation, superseded by the openGym integration (openGym has its own library); the licence status is still current.
+Purpose: exercise dataset, media licence status and the runtime-link rules used by the dev app.
+
+Update 2026-12-02 (app rework, `docs/APP_REWORK_DESIGN.md`): the dev app's list now comes from openGym's catalogue (5,632 exercises, AGPL-3.0 text, MIT for the 1,324 ExerciseDB entries), built by `tools/exercise-db/build-opengym-index.mjs` at openGym commit `e6a95c28a6e3067bdd9b1188d5f37f448d528bd2`. Ids stay `ds-<id>`, so saved sets keep their exercise. Steps and descriptions are in `assets/exercise-db/details/<n>.json` (16 files, loaded when an exercise is opened). Pictures are unchanged: the 1,324 dataset entries still use the runtime links below, pinned by `meta.mediaSha`; no openGym media is used. The sections below describe the original dataset build and stay valid for the media.
 
 ## Status of the media licence (read this first)
 

@@ -33,6 +33,10 @@ export function createTiltLiveCounter(options = {}) {
   const exc = []; // confirmed excursions
   let count = 0;
   let maxAngle = 0;
+  let angle = 0;
+  let prevAngle = null;
+  let prevT = null;
+  let rate = 0; // smoothed angular velocity, deg/s
 
   function establish() {
     const t1 = buf[buf.length - 1].t;
@@ -75,6 +79,13 @@ export function createTiltLiveCounter(options = {}) {
   function step(p) {
     const a = angleOf(p);
     if (a > maxAngle) maxAngle = a;
+    if (prevT !== null && p.t > prevT) {
+      const dt = p.t - prevT;
+      rate += ((a - prevAngle) / dt - rate) * Math.min(1, dt / 0.08);
+    }
+    prevAngle = a;
+    prevT = p.t;
+    angle = a;
     let newRep = null;
     if (state === 'low') {
       if (a < troughDeg) { troughDeg = a; troughT = p.t; }
@@ -122,5 +133,8 @@ export function createTiltLiveCounter(options = {}) {
     get ready() { return ready; },
     get excursions() { return exc.slice(); },
     get maxAngleDeg() { return maxAngle; },
+    /** Current tilt angle (deg) and its smoothed rate (deg/s, positive while rising). For a live graph. */
+    get angleDeg() { return angle; },
+    get angularVelocity() { return ready ? rate : 0; },
   };
 }

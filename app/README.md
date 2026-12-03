@@ -207,11 +207,13 @@ All paths below are inside `dev/` and `stable/` (stable is a released copy of de
 | `workout.js` | (dev) Workout flow state machine + `buildExerciseReportData` (no DOM/BLE; unit tested) |
 | `workout-storage.js` | (dev) Storage interface, in-memory and IndexedDB implementations, DB v3 migration plan |
 | `exercises.js` | (dev) Seed exercise library, pictograms, custom exercises, slugs |
-| `exercise-db.js`, `exercise-media.js` | (dev) Open exercise dataset library (1,324 exercises, `assets/exercise-db/`), picker filters/pagination, equipment support classification, runtime media URLs + attribution renderer; see `docs/EXERCISE_DATA.md` |
+| `exercise-db.js`, `exercise-media.js` | (dev) Exercise library from openGym's catalogue (5,632 exercises, `assets/exercise-db/`, steps loaded lazily from `details/`), filters/pagination, equipment support classification, runtime media URLs + attribution renderer; see `docs/EXERCISE_DATA.md` |
 | `set-format.js` | (dev) Readable set labels, CSV file names, per-set CSV |
 | `analysis/pulses.js`, `analysis/live-counter.js` | (dev) Shims over the vendored offline pulse analysis and causal live counter (`docs/REP_ANALYSIS.md`) |
 | `ready-check.js`, `photos.js`, `dev-tools.js` | (dev) Stillness detector, machine photo downscale/storage, developer-tools flag |
-| `pulse-chart.js`, `train-view.js`, `rest-alert.js` | (dev) Review chart (SVG), Train/History DOM rendering, rest beep/vibration |
+| `board-view.js` | (dev) Workout screen rendering: exercise cards with set rows, live set, review sheet, rest dock, Home cards, exercise sheet |
+| `exercise-list.js` | (dev) Exercise browser (search, chips, list) used by the Exercises tab and the Add exercise sheet |
+| `history-view.js`, `pulse-chart.js`, `rest-alert.js` | (dev) History rendering, review chart (SVG), rest beep/vibration |
 | `sw.js` | Offline cache (`APP_FILES`, `CACHE_PREFIX`, `CACHE_NAME`) |
 
 ## Development

@@ -6,6 +6,7 @@ const IDS = [
   "sensorStatus", "statusText", "batteryChip", "batteryChipFill", "batteryChipText",
   "browserNotice", "errorNotice", "errorText", "dismissErrorButton",
   "workoutPage", "historyPage", "sensorPage", "workoutTab", "historyTab", "sensorTab",
+  "homePage", "exercisesPage", "homeTab", "exercisesTab",
   "stateLabel", "repCount",
   "elapsedTime", "sessionMessage",
   "calibrationPanel", "calibrationTitle", "calibrationTime", "calibrationProgress", "calibrationFill",
@@ -71,11 +72,15 @@ export class Views {
 
   showPage(name) {
     const pages = {
+      home: [this.el.homePage, this.el.homeTab],
       workout: [this.el.workoutPage, this.el.workoutTab],
+      exercises: [this.el.exercisesPage, this.el.exercisesTab],
       history: [this.el.historyPage, this.el.historyTab],
       lab: [this.el.labPage, null],
       sensor: [this.el.sensorPage, this.el.sensorTab],
     };
+    this.page = name;
+    document.body.dataset.page = name;
     // The Lab lives under Sensor > Developer tools, so Sensor stays highlighted.
     const selected = name === "lab" ? "sensor" : name;
     for (const [pageName, [page, tab]] of Object.entries(pages)) {
