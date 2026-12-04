@@ -21,6 +21,7 @@
     "./analysis/tilt-live-counter": "./src/analysis/tilt-live-counter.js",
     "./analysis/auto": "./src/analysis/auto.js",
     "./analysis/session-split": "./src/analysis/session-split.js",
+    "./analysis/live-sets": "./src/analysis/live-sets.js",
     "./ble-client": "./src/ble-client.js",
     "./web-bluetooth-transport": "./src/web-bluetooth-transport.js"
   },

@@ -214,6 +214,9 @@ All paths below are inside `dev/` and `stable/` (stable is a released copy of de
 | `board-view.js` | (dev) Workout screen rendering: exercise cards with set rows, live set, review sheet, rest dock, Home cards, exercise sheet |
 | `exercise-list.js` | (dev) Exercise browser (search, chips, list) used by the Exercises tab and the Add exercise sheet |
 | `history-view.js`, `pulse-chart.js`, `rest-alert.js` | (dev) History rendering, review chart (SVG), rest beep/vibration |
+| `station.js`, `station-review.js`, `station-view.js` | (dev) Record a whole machine visit hands-free (all sets, 1-4 people taking turns): sensor logging, live sets and rest, download, review, save; see `docs/SESSION_RECORDING_DESIGN.md` |
+| `live-chart.js`, `icons.js`, `appearance.js` | (dev) Live velocity graph; openGym's icon set (AGPL); theme (system/dark/light) and accent, applied before first paint |
+| `sim/` | (dev only, never released) Simulated sensor for the browser: `?sim=1` plays a real seated-row recording, including the session log (`&simRest=S` sets the rest) |
 | `sw.js` | Offline cache (`APP_FILES`, `CACHE_PREFIX`, `CACHE_NAME`) |
 
 ## Development

@@ -109,7 +109,7 @@ export function splitSession(samples, options = {}) {
       else if (analysis.repCount < o.minReps) reason = `${analysis.repCount} rep only (handling the machine?)`;
     }
     return {
-      isSet: !reason, reason, tStart: seg.tStart, tEnd: seg.tEnd, durationS, restBeforeS,
+      isSet: !reason, reason, tStart: seg.tStart, tEnd: seg.tEnd, activeStart: seg.activeStart, activeEnd: seg.activeEnd, durationS, restBeforeS,
       repCount: analysis ? analysis.repCount : 0, analysis, samples: slice,
     };
   });

@@ -94,6 +94,8 @@ export class BoardView {
       case "remove": a.removeBlock(t.blockId, t.btn); break;
       case "info": a.openExercise(t.blockId); break;
       case "connect": a.connect(); break;
+      case "station": a.stationSetup(t.blockId); break;
+      case "station-open": a.stationOpen(); break;
       default: break;
     }
   }
@@ -141,7 +143,7 @@ export class BoardView {
       const rows = cardRows(b, sets);
       const nextIdx = rows.findIndex((r) => !r.setId);
       const focused = snap.block?.id === b.id;
-      const key = JSON.stringify([b.exerciseName, rows.map((r) => [r.kg, r.reps, r.setId, r.set?.repsConfirmed, r.set?.metrics?.meanPeakVelocity]), nextIdx, ctx.connected, focused, Array.isArray(b.plan)]);
+      const key = JSON.stringify([b.exerciseName, rows.map((r) => [r.kg, r.reps, r.setId, r.set?.repsConfirmed, r.set?.metrics?.meanPeakVelocity]), nextIdx, ctx.connected, focused, Array.isArray(b.plan), ctx.station?.blockId === b.id ? ctx.station.text : Boolean(ctx.station)]);
       let node = existing.get(b.id);
       const editing = node && node.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
       if (!node) {
@@ -202,11 +204,18 @@ export class BoardView {
       </div>`;
     }).join("");
     const next = rows[nextIdx];
+    // hands-free: one tap records the whole machine visit (all sets, any number of people); one set only stays possible
     let recordBar = "";
-    if (planned && next) {
-      recordBar = ctx.connected
-        ? `<button class="og-btn og-btn-record" type="button" data-act="rec" data-idx="${nextIdx}">${REC}<span>Record set ${nextIdx + 1}${hasWeight(next.kg) ? ` · ${formatWeight(next.kg)} kg` : ""}</span></button>`
-        : `<button class="og-btn og-btn-ghost wk-connect" type="button" data-act="connect">${REC}<span>Connect the sensor to count reps</span></button>`;
+    const st = ctx.station;
+    if (st && st.blockId === b.id) {
+      recordBar = `<button class="og-btn wk-station-on" type="button" data-act="station-open"><i class="rec-dot" aria-hidden="true"></i><span>${esc(st.text)}</span></button>`;
+    } else if (st) {
+      recordBar = "";
+    } else if (ctx.connected) {
+      recordBar = `<button class="og-btn og-btn-record" type="button" data-act="station">${REC}<span>Record this machine</span></button>`
+        + (planned && next ? `<button class="og-link wk-one-set" type="button" data-act="rec" data-idx="${nextIdx}">Record one set only (set ${nextIdx + 1})</button>` : "");
+    } else {
+      recordBar = `<button class="og-btn og-btn-ghost wk-connect" type="button" data-act="connect">${REC}<span>Connect the sensor to record this machine</span></button>`;
     }
     return `<div class="wk-card-head">
         <button class="wk-thumb" type="button" data-act="info" aria-label="About ${esc(lib.name)}">${thumbHtml(lib, { photo: this.photos.get(lib.id), media: this.media })}</button>

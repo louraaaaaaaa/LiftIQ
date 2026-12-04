@@ -27,6 +27,8 @@ import { buildSetCsv } from "./set-format.js";
 import { SignalChart } from "./chart.js";
 import { WakeLockManager } from "./wakelock.js";
 import { Views, collectElements } from "./ui.js";
+import { StationMachine, STATION } from "./station.js";
+import { StationView, stationCardText } from "./station-view.js";
 
 const SENSOR_SETTINGS_KEY = "liftiq-sensor-settings";
 const TRAIN_SETTINGS_KEY = "liftiq-train-settings";
@@ -63,7 +65,14 @@ function sensorDisplayName() {
 }
 
 // ---- wiring ---------------------------------------------------------------
+// Dev channel only: ?sim=1 plays a real recording through a simulated sensor (sim/, not in the stable app).
+const simParams = new URLSearchParams(location.search);
+const simTransport = CHANNEL === "dev" && simParams.has("sim")
+  ? await (await import("./sim/sim-sensor.js")).loadSimTransport({ restS: Number(simParams.get("simRest")) || undefined }).catch((error) => { console.warn(error); return null; })
+  : null;
+const bleSupported = () => Boolean(simTransport) || BleClient.isSupported();
 const ble = new BleClient({
+  ...(simTransport ? { transport: simTransport } : {}),
   onPacket: handlePacket,
   onInvalidPacket: (dataView) => {
     tracker.recordInvalid(dataView);
@@ -71,6 +80,7 @@ const ble = new BleClient({
   },
   onDisconnect: handleDisconnect,
   onRawChunk: (chunk) => rawMachine.onChunk(chunk),
+  onSessionChunk: (chunk) => station.onSessionChunk(chunk),
 });
 
 const machine = new SessionMachine({
@@ -105,6 +115,7 @@ function handlePacket(reading, dataView) {
   // ready check: sensor time from the unwrapped sequence counter, arrival time for legacy packets
   const t = info.seq !== null && info.seq !== undefined ? info.seq / NOTIFY_HZ : Date.now() / 1000;
   workout?.setReadiness(stillness.push({ t, ax: reading.ax, ay: reading.ay, az: reading.az }));
+  station.onReading(reading, info);
   renderDevice();
 }
 
@@ -114,6 +125,7 @@ function handleDisconnect() {
   batteryMillivolts = null;
   machine.bleDisconnected();
   rawMachine.bleDisconnected();
+  station.onDisconnected();
   stillness.reset();
   workout?.setReadiness({ ready: false, still: false, stillS: 0, progress: 0 });
   views.resetLive();
@@ -127,12 +139,16 @@ function batteryText() {
 }
 
 function ctx() {
-  return { connected: machine.connected, connecting: connectionPending, sensorName: sensorDisplayName(), batteryText: batteryText() };
+  const v = station.busy ? station.view() : null;
+  return {
+    connected: machine.connected, connecting: connectionPending, sensorName: sensorDisplayName(), batteryText: batteryText(),
+    station: v ? { blockId: v.cfg.blockId, text: stationCardText(v) } : null,
+  };
 }
 
 function render(snap = machine.snapshot()) {
   views.render(snap, { sensorName: sensorDisplayName(), connectionPending });
-  wakeLock.setWanted(snap.state === STATES.RECORDING || snap.state === STATES.PAUSED || rawMachine.busy || workout?.phase === PHASES.REST);
+  wakeLock.setWanted(snap.state === STATES.RECORDING || snap.state === STATES.PAUSED || rawMachine.busy || workout?.phase === PHASES.REST || (station.active && stationUi.live));
   renderTrain();
   views.renderLab(rawMachine.snapshot(), liveSetActive());
 }
@@ -163,7 +179,7 @@ machine.subscribe((snap) => {
 // ---- connection -------------------------------------------------------------
 async function connectSensor() {
   views.showError("");
-  if (!BleClient.isSupported()) {
+  if (!bleSupported()) {
     views.showError("Web Bluetooth is not available in this browser. Use Chrome or Edge on your PC, or Chrome on Android. iPhone browsers are not supported.");
     return;
   }
@@ -176,6 +192,7 @@ async function connectSensor() {
     rawMachine.setSupported(ble.rawSupported);
     rawMachine.bleConnected();
     void ble.readRawStatus().then((chunk) => rawMachine.onChunk(chunk)).catch(() => {});
+    void station.onConnected();
     try {
       await ble.sendThresholds(sensorSettings.thresholds);
     } catch (error) {
@@ -413,6 +430,8 @@ window.addEventListener("popstate", () => {
   for (const name of ["exercise", "picker"]) {
     if (!sheets[name][0].hidden) { closeSheet(name, { fromPop: true }); return; }
   }
+  if (stationUi.setup) { closeStationSetup(); return; }
+  if (stationUi.live && station.busy) { stationUi.live = false; renderStation(); render(); return; }
   if (!workout) return;
   if (workout.phase === PHASES.SET) { workout.requestConfirm("cancel-set"); history.pushState({ liftiq: "guard" }, ""); return; }
   if (workout.phase === PHASES.REVIEW) { workout.requestConfirm("discard-set"); history.pushState({ liftiq: "guard" }, ""); return; }
@@ -503,6 +522,8 @@ const board = new BoardView({
     if (e) openExerciseSheet(e, { inWorkout: true });
   },
   connect: () => toggleConnection(),
+  stationSetup: (b) => openStationSetup(b),
+  stationOpen: () => openStationScreen(),
 });
 
 const exBrowser = new ExerciseBrowser($("exBrowser"), {
@@ -584,6 +605,139 @@ $("removePhotoButton").addEventListener("click", async () => {
   await refreshLibrary();
   openExerciseSheetBody(e);
 });
+
+
+// ---- station sessions: record a whole machine visit (all sets, alone or taking turns) --------------------------------
+const station = new StationMachine({
+  ble,
+  store: {
+    get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+    remove: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+  },
+  onSave: async (cfg, mine) => {
+    if (!mine.length) return;
+    if (!workout.workout) await workout.startWorkout();
+    const ok = await workout.addStationSets(cfg.blockId, mine, {
+      sensorName: sensorDisplayName(), firmwareVersion: ble.info ? describeInfo(ble.info) : "", mount: cfg.mount,
+    });
+    if (!ok) throw new Error("this exercise is no longer in the workout");
+    restAlert.prime();
+    void refreshHistory();
+    void refreshLibrary();
+  },
+  log: (message) => console.debug(message),
+});
+const stationView = new StationView();
+const stationUi = { setup: null, live: false, people: 1, myPosition: 0 };
+const PEOPLE_KEY = "liftiq-station-people";
+try { Object.assign(stationUi, JSON.parse(localStorage.getItem(PEOPLE_KEY) || "{}")); } catch { /* ignore */ }
+
+function blockMount(block) {
+  return workout.settings.mountByExercise?.[block.exerciseId] ?? block.exercise?.mount ?? library.find((x) => x.id === block.exerciseId)?.mount ?? "auto";
+}
+
+function openStationSetup(blockId) {
+  if (station.busy) { openStationScreen(); return; }
+  const block = workout.workout?.blocks.find((x) => x.id === blockId);
+  if (!block) return;
+  restAlert.prime();
+  stationUi.setup = block;
+  stationUi.myPosition = Math.min(stationUi.myPosition, stationUi.people - 1);
+  history.pushState({ liftiq: "station" }, "");
+  renderStation();
+}
+function closeStationSetup() { stationUi.setup = null; renderStation(); }
+
+async function startStation() {
+  const block = stationUi.setup;
+  if (!block) return;
+  try { localStorage.setItem(PEOPLE_KEY, JSON.stringify({ people: stationUi.people, myPosition: stationUi.myPosition })); } catch { /* ignore */ }
+  if (workout.phase === PHASES.REST) await workout.endRest();
+  const plannedSets = Array.isArray(block.plan) ? block.plan.filter((r) => !r.setId).length : 0;
+  const myWeightKg = (Array.isArray(block.plan) ? block.plan.find((r) => !r.setId) ?? block.plan[block.plan.length - 1] : null)?.kg ?? null;
+  stationUi.setup = null;
+  stationUi.live = true;
+  const ok = await station.start({
+    blockId: block.id, exerciseId: block.exerciseId, exerciseName: block.exerciseName, mount: blockMount(block),
+    peopleCount: stationUi.people, myPosition: stationUi.myPosition, plannedSets, myWeightKg,
+  });
+  if (!ok) views.showError(station.error || "The recording did not start.");
+  renderStation();
+}
+
+function openStationScreen() {
+  if (!station.busy) return;
+  stationUi.live = true;
+  history.pushState({ liftiq: "station" }, "");
+  renderStation();
+}
+
+let stationFrame = 0;
+function renderStation() {
+  if (stationFrame) return;
+  stationFrame = requestAnimationFrame(() => {
+    stationFrame = 0;
+    const s = stationUi.setup;
+    stationView.renderSetup({
+      open: Boolean(s), exerciseName: s?.exerciseName, people: stationUi.people, myPosition: stationUi.myPosition,
+      logging: ble.sessionSupported, connected: machine.connected,
+    });
+    const v = station.busy ? station.view() : null;
+    stationView.renderLive(v, { open: stationUi.live, connected: machine.connected });
+    stationView.renderReview(station, { open: station.busy });
+    const sheet = Boolean(s) || !$("stationReview").hidden;
+    document.body.classList.toggle("station-sheet", sheet);
+    document.body.classList.toggle("station-busy", station.busy);
+  });
+}
+let lastStationPhase = STATION.IDLE;
+let lastStationCard = "";
+station.subscribe(() => {
+  renderStation();
+  const card = station.busy ? stationCardText(station.view()) : "";
+  if (station.phase !== lastStationPhase || card !== lastStationCard) {
+    lastStationPhase = station.phase;
+    lastStationCard = card;
+    if (!station.busy) stationUi.live = false;
+    render();
+  }
+});
+
+$("stationSetupClose").addEventListener("click", closeStationSetup);
+$("stationSetupBackdrop").addEventListener("click", closeStationSetup);
+$("stationPeople").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-people]");
+  if (!b) return;
+  stationUi.people = Number(b.dataset.people);
+  stationUi.myPosition = Math.min(stationUi.myPosition, stationUi.people - 1);
+  renderStation();
+});
+$("stationTurn").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-turn]");
+  if (b) { stationUi.myPosition = Number(b.dataset.turn); renderStation(); }
+});
+$("stationStart").addEventListener("click", () => void startStation());
+$("stMinimize").addEventListener("click", () => { stationUi.live = false; renderStation(); render(); });
+$("stSets").addEventListener("click", (e) => { const b = e.target.closest("[data-live-set]"); if (b) station.cycleLivePerson(Number(b.dataset.liveSet)); });
+$("stFinish").addEventListener("click", () => void station.finish());
+$("stDiscard").addEventListener("click", () => { $("stConfirm").hidden = false; $("stConfirmNo").focus(); });
+$("stConfirmNo").addEventListener("click", () => { $("stConfirm").hidden = true; });
+$("stConfirmYes").addEventListener("click", () => { $("stConfirm").hidden = true; station.discard(); });
+$("srRows").addEventListener("click", (e) => {
+  const p = e.target.closest("[data-person]");
+  if (p) { station.cyclePerson(Number(p.dataset.person)); return; }
+  const r = e.target.closest("[data-reps]");
+  if (r) station.stepReps(Number(r.dataset.reps), Number(r.dataset.d));
+});
+$("srWeights").addEventListener("change", (e) => {
+  const i = e.target.closest("[data-weight]");
+  if (i) station.setWeight(Number(i.dataset.weight), i.value === "" ? null : Number(i.value));
+});
+$("srIgnored").addEventListener("click", (e) => { const b = e.target.closest("[data-restore]"); if (b) station.restore(Number(b.dataset.restore)); });
+$("srSave").addEventListener("click", async () => { if (await station.save()) showPage("workout"); });
+$("srCsv").addEventListener("click", () => downloadText(station.csv(), `liftiq-machine-${new Date(station.cfg.startedAtMs).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.csv`));
+$("srDiscard").addEventListener("click", () => inlineConfirm($("srDiscard"), "Discard this recording? Nothing is saved.", () => station.discard()));
 
 // ---- UI events --------------------------------------------------------------
 elements.connectButton.addEventListener("click", toggleConnection);
@@ -730,6 +884,7 @@ setInterval(() => {
   if (workout?.tick()) renderTrain();
   if (workout?.phase === PHASES.REST) board.renderRest(workout.snapshot());
   if (workout?.phase === PHASES.SETUP && workout.arming) board.renderLive(workout.snapshot(), ctx());
+  if (station.phase === STATION.RECORDING || station.phase === STATION.ERROR) renderStation();
   if (now - lastClock >= 1000 && workout?.workout) { lastClock = now; board.renderClock(workout.workout); }
   renderDevice();
   views.renderDebug(tracker.snapshot(), machine.snapshot(), batteryMillivolts);
@@ -747,7 +902,7 @@ if (!window.isSecureContext) {
   elements.browserNotice.hidden = false;
   elements.browserNotice.textContent = "Open this app over HTTPS (not as a local file) for Bluetooth and install support.";
 }
-if (!BleClient.isSupported()) {
+if (!bleSupported()) {
   elements.browserNotice.hidden = false;
   elements.browserNotice.textContent = "This browser has no Web Bluetooth. Use Chrome on Android or a computer; iPhone browsers do not support it.";
 }
@@ -833,4 +988,20 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 
 // Dev channel only: handle for manual UI tests in the browser (fake sensor packets). Not in stable.
-if (CHANNEL === "dev") window.__liftiq = { workout, machine, stillness, rawMachine, views, board, photos, tracker };
+// ---- appearance (theme + accent, as in openGym; applied early by appearance.js) ----
+const ACCENT_VARS = { lime: "--green", sky: "--blue", orange: "--orange", violet: "--purple", pink: "--pink", red: "--red", teal: "--teal", gold: "--yellow" };
+function renderAppearance() {
+  const A = window.LiftIQAppearance;
+  if (!A) return;
+  const cur = A.read();
+  for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === cur.theme));
+  $("accentSwatches").innerHTML = A.ACCENTS.map((k) => `<button class="swatch" type="button" data-accent-choice="${k}" style="--sw: var(${ACCENT_VARS[k]})" aria-label="Accent ${k}" aria-pressed="${k === cur.accent}"></button>`).join("");
+}
+$("themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme-choice]"); if (b) { window.LiftIQAppearance?.set({ theme: b.dataset.themeChoice }); renderAppearance(); } });
+$("accentSwatches").addEventListener("click", (e) => { const b = e.target.closest("[data-accent-choice]"); if (b) { window.LiftIQAppearance?.set({ accent: b.dataset.accentChoice }); renderAppearance(); } });
+renderAppearance();
+
+renderStation();
+if (station.busy) render();
+
+if (CHANNEL === "dev") window.__liftiq = { workout, machine, stillness, rawMachine, views, board, photos, tracker, station, stationUi, ble, simTransport };

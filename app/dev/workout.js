@@ -930,6 +930,62 @@ export class WorkoutMachine {
     return true;
   }
 
+  /**
+   * Station session (station.js): write my sets of a machine visit into the card. Open planned rows are filled in order,
+   * extra sets add rows. sets: [{ reps, detected, edited, weightKg, ownRestS, startedAtMs, durationS, analysis, samples,
+   * method }] in time order; samples {t, ax, ay, az} (session clock). Returns the number of sets written.
+   */
+  async addStationSets(blockId, sets, { sensorName = "", firmwareVersion = "", mount = null } = {}) {
+    const block0 = this._blockById(blockId);
+    if (!block0 || !sets.length || !this._onBoard()) return 0;
+    const block = await this._focus(blockId);
+    let plan = Array.isArray(block.plan) ? block.plan.map((r) => ({ ...r })) : [];
+    const setIds = [...block.setIds];
+    const records = [];
+    let number = this._nextSetNumber(block);
+    for (const x of sets) {
+      const a = x.analysis;
+      const t0 = x.samples?.[0]?.t ?? 0;
+      const set = {
+        id: this.uuid(), workoutId: this.workout.id, blockId: block.id,
+        exerciseId: this.exercise.id, exerciseName: this.exercise.name, setNumber: number++,
+        weightKg: x.weightKg ?? null, startedAt: new Date(x.startedAtMs).toISOString(), durationS: x.durationS,
+        repsDetectedWithSetup: a?.totalPulses ?? null, repsDetectedExcludingSetup: x.detected,
+        setupPullFlagged: Boolean(a?.setupPull), setupPullIncluded: false, analysisMethod: a?.method ?? x.method ?? null, mount,
+        repsConfirmed: x.reps, repsSource: x.edited ? "user-edited" : "sensor-session",
+        metrics: a ? metricsRecord(a.metrics) : {}, pulses: a?.reps ? a.reps.map(pulseRecord) : [],
+        restS: x.ownRestS === null || x.ownRestS === undefined ? null : Math.round(x.ownRestS),
+        sampleCount: x.samples?.length ?? 0, droppedPackets: 0, sensorName, firmwareVersion,
+        appVersion: this.versions.app ?? "", note: "",
+      };
+      const samples = (x.samples || []).map((p) => ({ elapsed_s: Number((p.t - t0).toFixed(3)), arrival_s: null, ax_m_s2: p.ax, ay_m_s2: p.ay, az_m_s2: p.az, seq: null }));
+      records.push({ set, samples });
+      setIds.push(set.id);
+      const open = plan.findIndex((r) => !r.setId);
+      const row = { kg: set.weightKg ?? (open >= 0 ? plan[open].kg : null), reps: set.repsConfirmed, setId: set.id };
+      if (open >= 0) plan[open] = row;
+      else plan.push(row);
+      plan = carryWeight(plan, open >= 0 ? open : plan.length - 1);
+    }
+    const next = { ...block, setIds, plan };
+    const workout = { ...this.workout, blocks: this.workout.blocks.map((b) => (b.id === next.id ? next : b)) };
+    try {
+      for (const r of records) await this.storage.saveSet(r.set, r.samples);
+      await this.storage.saveWorkout(workout);
+    } catch (error) {
+      this.error = `The sets were not saved (${error.message}).`;
+      this._emit();
+      throw error;
+    }
+    this.workout = workout;
+    this.block = next;
+    for (const r of records) { this.sets = [...this.sets, r.set]; this.boardSets.set(r.set.id, r.set); }
+    this.lastSet = records[records.length - 1].set;
+    await this._persist();
+    this._emit();
+    return records.length;
+  }
+
   _startRest() {
     const now = this.clock.now();
     const totalS = this._restSeconds();

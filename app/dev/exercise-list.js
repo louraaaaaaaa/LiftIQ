@@ -1,7 +1,8 @@
 // The exercise browser: search, filter chips (sensor-ready / all, body part, type, equipment) and the paginated list.
 // Used twice: the Exercises tab (mode "browse": a tap opens the details) and the Add exercise sheet (mode "pick": a tap
 // adds the exercise to the workout). Layout after openGym's exercise library. Pure rendering; data comes from app.js.
-import { pictogramSvg, resolveImage } from "./exercises.js";
+import { resolveImage } from "./exercises.js";
+import { icon } from "./icons.js";
 import { datasetMediaHtml, wireDatasetMedia } from "./exercise-media.js";
 import { SUPPORT, PAGE_SIZE, facets, filterExercises, paginate } from "./exercise-db.js";
 import { formatWeight, hasWeight, repsText } from "./set-format.js";
@@ -17,12 +18,14 @@ export function sensorBadge(support) {
   return "";
 }
 
-/** Thumbnail: own photo, packaged example photo, the open dataset picture (online, with attribution), else a pictogram. */
+/** Thumbnail: own photo, packaged example photo, the open dataset picture (online, with attribution), else openGym's neutral
+ * tile with its dumbbell icon (what openGym shows for an exercise without a picture). */
+export const TILE = `<span class="ds-frame thumb-x">${icon("dumbbell")}</span>`;
 export function thumbHtml(e, { photo, media }) {
   const img = resolveImage(e, photo);
   if (img) return `<span class="ds-frame"><img src="${esc(img.url)}" alt="" loading="lazy" decoding="async"></span>`;
-  const ds = e.ds?.imageFile && datasetMediaHtml({ sha: media.sha, kind: "image", file: e.ds.imageFile, alt: "", enabled: media.enabled, size: "thumb", placeholder: pictogramSvg(e.pictogram, { size: 40 }) });
-  return ds || `<span class="ds-frame">${pictogramSvg(e.pictogram, { size: 40 })}</span>`;
+  const ds = e.ds?.imageFile && datasetMediaHtml({ sha: media.sha, kind: "image", file: e.ds.imageFile, alt: "", enabled: media.enabled, size: "thumb", placeholder: icon("dumbbell") });
+  return ds || TILE;
 }
 
 export class ExerciseBrowser {

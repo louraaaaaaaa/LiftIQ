@@ -30,7 +30,7 @@ test("index.js exports the public API", () => {
   for (const name of [
     "decodeTelemetry", "describeBattery", "estimateBatteryPercentage", "createSessionCsv", "encodeRepThresholds", "parseInfo",
     "PacketTracker", "SessionMachine", "STATES", "createStillnessDetector", "analyzeSet", "createLiveCounter",
-    "BleClient", "WebBluetoothTransport", "parseRawChunk", "NOTIFY_HZ", "SERVICE_UUID",
+    "BleClient", "WebBluetoothTransport", "parseRawChunk", "NOTIFY_HZ", "SERVICE_UUID", "createLiveSetDetector", "splitSession",
   ]) assert.ok(name in sensor, `missing export ${name}`);
 });
 

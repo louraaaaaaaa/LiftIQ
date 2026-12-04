@@ -11,6 +11,7 @@ export * from "./analysis/tilt.js";
 export * from "./analysis/tilt-live-counter.js";
 export * from "./analysis/auto.js";
 export * from "./analysis/session-split.js";
+export * from "./analysis/live-sets.js";
 export * from "./session-log-protocol.js";
 export * from "./ble-client.js";
 export * from "./web-bluetooth-transport.js";

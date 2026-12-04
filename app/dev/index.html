@@ -8,6 +8,7 @@
     <title>LiftIQ Dev</title>
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon-dev.svg" type="image/svg+xml">
+    <script src="./appearance.js"></script>
     <link rel="stylesheet" href="./styles.css">
   </head>
   <!-- Layout and look after openGym (https://github.com/DuarteSantos8/openGym, AGPL-3.0), rebuilt in plain HTML/CSS. -->
@@ -222,6 +223,15 @@
           </label>
         </section>
 
+        <section class="panel appearance" aria-labelledby="appearanceTitle">
+          <h2 class="section-title" id="appearanceTitle">Appearance</h2>
+          <div class="seg" id="themeSeg" role="group" aria-label="Theme">
+            <button type="button" data-theme-choice="system">System</button>
+            <button type="button" data-theme-choice="dark">Dark</button>
+            <button type="button" data-theme-choice="light">Light</button>
+          </div>
+          <div class="swatches" id="accentSwatches" role="group" aria-label="Accent colour"></div>
+        </section>
         <section class="panel" aria-labelledby="aboutTitle">
           <h2 class="section-title" id="aboutTitle">About <small id="appVersion"></small></h2>
           <details class="more-box">
@@ -402,6 +412,96 @@
       <button class="og-btn og-btn-ghost og-danger" id="discardSetButton" type="button">Discard set</button>
     </section>
 
+    <!-- STATION: start sheet (hands-free recording of a whole machine visit) -->
+    <div class="sheet-backdrop" id="stationSetupBackdrop" hidden></div>
+    <section class="sheet" id="stationSetup" aria-labelledby="stationSetupTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="stationSetupTitle" tabindex="-1">Record this machine</h2>
+        <button class="og-round" id="stationSetupClose" type="button" aria-label="Close">×</button></div>
+      <p class="og-muted" id="stationSetupExercise"></p>
+      <div class="st-field">
+        <span class="og-eyebrow">Who trains here</span>
+        <div class="seg seg-4" id="stationPeople" role="group" aria-label="Number of people taking turns">
+          <button type="button" data-people="1">Just me</button><button type="button" data-people="2">2</button><button type="button" data-people="3">3</button><button type="button" data-people="4">4</button>
+        </div>
+      </div>
+      <div class="st-field" id="stationTurnField" hidden>
+        <span class="og-eyebrow">Your turn</span>
+        <div class="seg seg-4" id="stationTurn" role="group" aria-label="Your place in the turns"></div>
+      </div>
+      <ol class="st-steps">
+        <li>Put the sensor on the machine.</li>
+        <li>Tap <b>Start</b>, then put the phone away. Sets, reps and rest are found by themselves.</li>
+        <li>When you leave the machine, open the app and tap <b>Finish</b>.</li>
+      </ol>
+      <p class="og-note" id="stationSetupNote"></p>
+      <button class="og-btn og-btn-primary" id="stationStart" type="button">Start</button>
+    </section>
+
+    <!-- STATION: live screen -->
+    <section class="live station" id="stationLive" aria-label="Recording this machine" hidden>
+      <div class="live-top">
+        <div><b id="stExercise">Exercise</b><span id="stMeta">Just me · 0:00</span></div>
+        <button class="og-round" id="stMinimize" type="button" aria-label="Back to the workout (keeps recording)">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <p class="st-link" id="stLink" role="status"></p>
+      <div class="st-main">
+        <div class="st-lifting" id="stLifting" hidden>
+          <span class="st-who" id="stWho">Set 1 · You</span>
+          <div class="live-count-row">
+            <div class="rep-value" id="stCount" aria-live="polite" aria-atomic="true">0</div>
+            <div class="live-count-side"><b>reps</b><span>estimate</span></div>
+          </div>
+          <section class="live-graph" aria-label="Live velocity">
+            <div class="live-graph-head"><span>Velocity <small id="stUnit">m/s</small></span>
+              <span class="live-graph-last"><small>Last rep</small> <b id="stLastPeak">–</b> <small id="stLoss"></small></span></div>
+            <canvas id="stChart" class="live-chart" aria-hidden="true"></canvas>
+            <ol class="live-peaks" id="stPeaks" aria-label="Peak velocity of each rep"></ol>
+          </section>
+        </div>
+        <div class="st-resting" id="stResting">
+          <span class="st-who" id="stNext">Waiting for the first set</span>
+          <div class="st-rest" role="timer"><b id="stRest">–</b><small id="stRestLabel">Lift when you are ready: the set starts by itself.</small></div>
+        </div>
+      </div>
+      <div class="st-people" id="stPeople"></div>
+      <ol class="st-sets" id="stSets" aria-label="Sets so far (tap a name to change who did it)"></ol>
+      <div class="live-actions">
+        <div class="inline-confirm og-confirm" id="stConfirm" role="group" hidden>
+          <span>Stop without saving? The sensor keeps its recording until the next Start.</span>
+          <button class="button button-stop" id="stConfirmYes" type="button">Stop</button>
+          <button class="button button-secondary" id="stConfirmNo" type="button">Keep</button>
+        </div>
+        <button class="og-btn og-btn-primary og-btn-huge" id="stFinish" type="button">Finish machine</button>
+        <button class="og-btn og-btn-ghost" id="stDiscard" type="button">Stop without saving</button>
+      </div>
+    </section>
+
+    <!-- STATION: download and review -->
+    <div class="sheet-backdrop" id="stationReviewBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="stationReview" aria-labelledby="stationReviewTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="stationReviewTitle" tabindex="-1">Your sets</h2>
+      <p class="og-muted" id="srSub"></p>
+      <div class="st-progress" id="srProgress" hidden>
+        <b id="srProgressText">Getting the recording from the sensor…</b>
+        <div class="progress-track"><span id="srProgressFill"></span></div>
+      </div>
+      <p class="support-warning" id="srError" role="alert" hidden></p>
+      <div id="srBody" hidden>
+        <div class="st-weights" id="srWeights"></div>
+        <ol class="sr-rows" id="srRows"></ol>
+        <details class="more-box" id="srIgnoredBox" hidden>
+          <summary>Not counted as sets <span id="srIgnoredCount"></span></summary>
+          <ul class="sr-ignored" id="srIgnored"></ul>
+        </details>
+        <button class="og-btn og-btn-primary" id="srSave" type="button">Save my sets</button>
+        <button class="og-btn og-btn-ghost" id="srCsv" type="button">Download everyone's sets (CSV)</button>
+      </div>
+      <button class="og-btn og-btn-ghost og-danger" id="srDiscard" type="button">Discard</button>
+    </section>
+
     <!-- ADD EXERCISE (sheet) -->
     <div class="sheet-backdrop" id="pickerBackdrop" hidden></div>
     <section class="sheet sheet-tall" id="pickerSheet" aria-labelledby="pickerTitle" role="dialog" aria-modal="true" hidden>
@@ -435,16 +535,16 @@
 
     <nav class="tabbar" aria-label="App sections">
       <button class="tab" id="homeTab" type="button" aria-current="page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        <svg class="icn" data-icon="house" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 10.7 12 3.8l8.5 6.9M5.9 9.4V19a1.4 1.4 0 0 0 1.4 1.4h9.4A1.4 1.4 0 0 0 18.1 19V9.4" /></svg>
         <span>Home</span></button>
       <button class="tab" id="historyTab" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3v4M16 3v4M4 10h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="icn" data-icon="calendar" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2" /><path d="M8.2 3.4v3.4M15.8 3.4v3.4M3.4 10.2h17.2" /></svg>
         <span>History</span></button>
       <button class="tab tab-start" id="workoutTab" type="button">
-        <span class="tab-start-disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></span>
+        <span class="tab-start-disc"><svg class="icn" data-icon="play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.4 5.6 18 12l-9.6 6.4Z" /></svg></span>
         <span>Start</span></button>
       <button class="tab" id="exercisesTab" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3M18 12h3M6 8v8M18 8v8M9 10v4M15 10v4M9 12h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="icn" data-icon="dumbbell" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5.9" y="7.9" width="3.2" height="8.2" rx="1.3" /><rect x="14.9" y="7.9" width="3.2" height="8.2" rx="1.3" /><path d="M9.1 12h5.8M3.6 9.9v4.2M20.4 9.9v4.2" /></svg>
         <span>Exercises</span></button>
       <button class="tab" id="sensorTab" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M10 10a3 3 0 0 0 0 4M14 10a3 3 0 0 1 0 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>

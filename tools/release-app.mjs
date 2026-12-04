@@ -33,6 +33,7 @@ const APP_DIR = join(REPO, "app");
 
 // Files that exist only in the dev channel.
 const DEV_ONLY_FILES = new Set(["icon-dev.svg"]);
+const DEV_ONLY_DIRS = ["sim/"]; // the simulated sensor (?sim=1) and its recording: dev channel only
 const STABLE_BRAND = {
   title: "LiftIQ | Set tracker",
   themeColor: "#101510",
@@ -154,7 +155,7 @@ function listFiles(dir, base = dir) {
 function buildStable(version, cacheVersion, targetDir) {
   mkdirSync(targetDir, { recursive: true });
   for (const file of listFiles(DEV)) {
-    if (DEV_ONLY_FILES.has(file)) continue;
+    if (DEV_ONLY_FILES.has(file) || DEV_ONLY_DIRS.some((d) => file.startsWith(d))) continue;
     const from = join(DEV, file);
     const to = join(targetDir, file);
     mkdirSync(dirname(to), { recursive: true });

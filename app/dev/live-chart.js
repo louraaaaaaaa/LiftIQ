@@ -44,7 +44,10 @@ export class LiveVelocityChart {
     const x = (t) => pad.l + (W - pad.l - pad.r) * (t - t0) / windowS;
     const y = (v) => pad.t + (H - pad.t - pad.b) * (top - v) / (top - bottom);
 
-    g.strokeStyle = "rgba(255, 255, 255, .14)";
+    const css = getComputedStyle(canvas);
+    const accent = css.getPropertyValue("--accent").trim() || "#30d158";
+    const ink = css.getPropertyValue("--ink").trim() || "#fff";
+    g.strokeStyle = css.getPropertyValue("--line").trim() || "rgba(84, 84, 88, .6)";
     g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, y(0)); g.lineTo(W, y(0)); g.stroke();
     if (pts.length < 2) return;
@@ -55,17 +58,19 @@ export class LiveVelocityChart {
     for (const p of pts) g.lineTo(x(p.t), y(Math.max(0, p.v)));
     g.lineTo(x(pts[pts.length - 1].t), y(0));
     g.closePath();
-    g.fillStyle = "rgba(50, 215, 75, .18)";
+    g.fillStyle = accent;
+    g.globalAlpha = 0.18;
     g.fill();
+    g.globalAlpha = 1;
     g.beginPath();
     pts.forEach((p, i) => (i ? g.lineTo(x(p.t), y(p.v)) : g.moveTo(x(p.t), y(p.v))));
-    g.strokeStyle = "#32d74b";
+    g.strokeStyle = accent;
     g.lineWidth = 2.2;
     g.lineJoin = "round";
     g.stroke();
 
     // counted reps: a dot on the peak
-    g.fillStyle = "#ffffff";
+    g.fillStyle = ink;
     for (const r of trace.reps ?? []) {
       if (r.t < t0) continue;
       g.beginPath();

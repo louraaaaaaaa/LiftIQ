@@ -1,7 +1,8 @@
 # Session recording: hands-off, multi-set, multi-person (redesign)
 
-Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-4 done (2026-12-02; stage 2 compile-only, stages 3-4 with the simulator), stage 5 (gym test) next
-Last reviewed: 2026-12-02
+Status: accepted 2026-12-02 (S1 fork, S2 on-sensor logging, S3 rotation + review, S4 three.js); stages 1-4 done (2026-12-02; stage 2 compile-only, stages 3-4 with the simulator); 2026-12-03 also built into the LiftIQ dev app
+(stage 3b below); stage 5 (gym test) next
+Last reviewed: 2026-12-03
 Purpose: redesign of the sensor workflow on top of the openGym layout. Replaces the per-set "Record with sensor" flow (P1 spike,
 `docs/OPENGYM_INTEGRATION_DESIGN.md`) and the dev app's Train flow (`docs/UX_TRAIN_FLOW.md`).
 
@@ -80,6 +81,20 @@ fields already used by P1). The LiftIQ dev app becomes a test bench only.
    mount and, on a lever, the distance from the pivot axis, used for an estimated linear speed (v = omega x r). Checked in the
    browser with a rotating-arm simulator recording (lat pulldown, 4 x 8 reps by tilt). To refine: the leg press model; more machine
    types (pec deck: arms swing about a vertical axis, which the tilt method cannot see, so only its stack spot should be offered).
+3b. DONE 2026-12-03 (simulator only), after the move back to the LiftIQ app (`docs/APP_REWORK_DESIGN.md`). Dev app: the card's
+   **Record this machine** opens a sheet (people 1-4 taking turns, your place in the turn, Start). While the page is open, the
+   stream goes through a live set detector (`packages/liftiq-sensor/src/analysis/live-sets.js`, `createLiveSetDetector`: the
+   `splitSession` rules applied causally on a trailing window; a set closes after 8 s still and gets the full offline analysis at
+   once). The live screen shows the current set (whose turn, rep estimate, velocity graph) or the rest (whose turn next, your own
+   rest = from the end of your last set, the average, per-person sets and rest), and the sets so far (tap a name to change who
+   did it; later sets follow the turn from it). The phone can be put away: the sensor keeps logging, sets missed live are marked
+   "not seen live" and come back from the download. **Finish machine** stops, downloads (lost chunks re-sent), splits, and opens
+   the review (person chips, rep steppers, weight per person with yours from the card, "not counted" movements that can be
+   counted, everyone's CSV); **Save my N sets** fills the card's planned rows (own rest stored as the set's rest). Older firmware:
+   the phone keeps the stream in memory (page must stay open). Files: `app/dev/station.js` (state machine, persists across a
+   reload), `station-review.js` (rotation, rows, summary, CSV; ported from the fork), `station-view.js`, `workout.addStationSets`,
+   tests `app/dev/test/station.test.js` (a fake sensor speaking the real session protocol). Dev-only simulator `app/dev/sim/`
+   (`?sim=1`, `&simRest=S`), left out of stable by the release tool.
 5. Gym test with two people.
 
 ## Decisions
