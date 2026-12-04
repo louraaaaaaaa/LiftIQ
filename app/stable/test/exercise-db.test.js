@@ -11,6 +11,7 @@ import {
 } from "../exercise-media.js";
 import {
   EQUIPMENT_CLASS, SEED_DATASET_MAP, classifyEquipment, buildLibrary, filterExercises, paginate, facets, leanExercise, datasetExercise, expandRecord, pictogramFor, PAGE_SIZE,
+  loadExerciseDetails,
 } from "../exercise-db.js";
 import { SEED_EXERCISES, customExercise } from "../exercises.js";
 import { CHANNEL } from "../channel.js";
@@ -59,16 +60,46 @@ test("builder: pins a commit, rejects bad input and writes the files (CLI)", () 
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 
-test("generated index: pinned, complete, small, licence file present", () => {
-  assert.equal(meta.count, 1324);
-  assert.equal(index.length, 1324);
+test("generated index: openGym catalogue, pinned, complete, small, licence file present", () => {
+  assert.equal(meta.count, 5632);
+  assert.equal(index.length, 5632);
   assert.match(meta.sha, /^[0-9a-f]{40}$/);
-  assert.equal(meta.dataLicense, "MIT");
+  assert.equal(meta.mediaSha, SHA, "media names belong to the pinned dataset commit");
+  assert.match(meta.sourceUrl, /openGym/);
+  assert.match(meta.textLicense, /MIT/);
+  assert.match(meta.textLicense, /AGPL/);
   assert.match(meta.mediaNotice, /Gym visual/);
   assert.ok(fs.statSync(path.join(dbDir, "exercises.min.json")).size < 1.5 * 1024 * 1024);
   assert.match(fs.readFileSync(path.join(dbDir, "LICENSE-exercises-dataset.txt"), "utf8"), /MIT License/);
-  assert.equal(new Set(index.map((x) => x.i)).size, 1324);
-  assert.ok(index.every((x) => x.st.length > 0 && x.m), "every record has English steps and a media id");
+  assert.equal(new Set(index.map((x) => x.i)).size, 5632);
+  const exDb = index.filter((x) => x.x === 1);
+  assert.equal(exDb.length, 1324, "the ExerciseDB entries (MIT text)");
+  assert.ok(exDb.every((x) => x.m), "every ExerciseDB entry keeps its dataset media id");
+  assert.ok(index.every((x) => x.x === 1 || !x.m), "openGym's own entries have no media");
+  assert.ok(index.every((x) => !("st" in x) && !("d" in x)), "steps and descriptions are in the detail files");
+  // every exercise has a description and steps in its detail file
+  const buckets = new Map();
+  for (const x of index) {
+    const b = String(Number(x.i) % meta.detailBuckets);
+    if (!buckets.has(b)) buckets.set(b, JSON.parse(fs.readFileSync(path.join(dbDir, "details", `${b}.json`), "utf8")));
+    const d = buckets.get(b)[x.i];
+    assert.ok(d && d.st.length > 0 && d.d.length > 0, `${x.i} has details`);
+  }
+});
+
+test("details are loaded on demand from the right file and cached", async () => {
+  let calls = 0;
+  const fetchFn = async (url) => {
+    calls++;
+    const file = path.join(dbDir, url.replace("./assets/exercise-db/", ""));
+    return { ok: fs.existsSync(file), json: async () => JSON.parse(fs.readFileSync(file, "utf8")) };
+  };
+  const a = await loadExerciseDetails("0861", fetchFn);
+  assert.ok(a.steps.length > 0 && a.description.length > 0);
+  await loadExerciseDetails("0877", fetchFn); // 877 % 16 = 861 % 16 = 13: same file
+  assert.equal(calls, 1);
+  assert.equal(await loadExerciseDetails("not-an-id", fetchFn), null);
+  assert.equal(await loadExerciseDetails("99999999", fetchFn), null);
 });
 
 // ---- runtime media URLs --------------------------------------------------------------------------------
@@ -124,7 +155,7 @@ test("failure order: fallback URL once, then the placeholder", () => {
 // ---- equipment classification ------------------------------------------------------------------------------
 test("classification: every distinct dataset equipment value is in the documented table", () => {
   const values = [...new Set(index.map((x) => x.e))];
-  assert.equal(values.length, 28);
+  assert.equal(values.length, 34);
   for (const v of values) assert.ok(Object.hasOwn(EQUIPMENT_CLASS, v), `${v} classified explicitly`);
   assert.equal(Object.keys(EQUIPMENT_CLASS).length, values.length, "no stale rows");
   assert.equal(classifyEquipment("cable"), "supported");
@@ -144,7 +175,7 @@ const custom = [customExercise("My row machine", "", () => "u1")];
 const library = buildLibrary({ seeds: SEED_EXERCISES, custom, records: index });
 
 test("library: all dataset exercises + seeds + custom, mapped dataset entries are not listed twice, ids are stable", () => {
-  assert.equal(library.length, 1324 - 10 + 10 + 1);
+  assert.equal(library.length, 5632 - 10 + 10 + 1);
   assert.equal(new Set(library.map((e) => e.id)).size, library.length);
   assert.deepEqual(library.slice(0, 11).map((e) => e.id), ["custom-u1", ...SEED_EXERCISES.map((s) => s.id)]);
   assert.ok(library.some((e) => e.id === "ds-0001"));
@@ -170,7 +201,7 @@ test("library: all dataset exercises + seeds + custom, mapped dataset entries ar
 test("filter: default 'stack' chip shows supported equipment + custom machines; 'all' shows everything", () => {
   const stack = filterExercises(library);
   assert.ok(stack.every((e) => e.support === "supported" || e.kind === "custom"));
-  assert.ok(stack.length > 100 && stack.length < 250, `${stack.length} stack entries`);
+  assert.ok(stack.length > 300 && stack.length < 600, `${stack.length} stack entries`);
   assert.equal(filterExercises(library, { chip: "all" }).length, library.length);
   const lats = filterExercises(library, { chip: "all", target: "lats", equipment: "cable" });
   assert.ok(lats.length > 5 && lats.every((e) => e.ds.target === "lats" && e.ds.equipment === "cable"));
@@ -224,7 +255,7 @@ test("seed mapping: every seed maps to an existing dataset exercise with a ratio
     const rec = byId.get(m.dsId);
     assert.ok(rec, `${seedId} -> ${m.dsId} exists in the generated index`);
     assert.ok(m.why.length > 10);
-    assert.ok(rec.st.length > 0 && rec.m, "has instructions and media");
+    assert.ok(rec.x === 1 && rec.m, "an ExerciseDB entry with media");
   }
   const names = Object.fromEntries(Object.entries(SEED_DATASET_MAP).map(([k, m]) => [k, byId.get(m.dsId).n]));
   assert.equal(names["seated-cable-row"], "cable seated row");
@@ -330,4 +361,26 @@ test("service worker behaviour (simulated): media is cached stale-while-revalida
   assert.equal(await run("https://example.com/x.jpg"), undefined, "other hosts are not intercepted");
   assert.equal(await run(`https://cdn.jsdelivr.net/gh/other/repo@${SHA}/images/a.jpg`), undefined, "other repos are not intercepted");
   assert.equal(fetched.length, 0);
+});
+
+// ---- openGym catalogue builder (tools/exercise-db/build-opengym-index.mjs) ----------------------------------------
+test("openGym builder: skips variant stubs, keeps ExerciseDB media names, puts text in detail buckets, pins commits", async () => {
+  const { compactCatalogue, buildIndex: buildOg, bucketOf } = await import("../../../tools/exercise-db/build-opengym-index.mjs");
+  const entries = [
+    { id: "0861", name: "cable seated row", bodyPart: "back", equipment: "cable", target: "upper back", secondaryMuscles: ["biceps"], category: "strength", description: "Row.", instructions: ["Sit.", " Pull. "], textSource: "exercisedb" },
+    { id: "5266", name: "air  twisting crunch", bodyPart: "waist", equipment: "body weight", target: "abs", secondaryMuscles: [], category: "calisthenics", description: "Crunch.", instructions: ["Lie down."], textSource: "opengym" },
+    { id: "0004", variantOf: "5266" },
+  ];
+  const media = new Map([["0861", { m: "fUBheHs" }], ["5266", { m: "nope" }]]);
+  const { items, details } = compactCatalogue(entries, media);
+  assert.deepEqual(items.map((x) => x.i), ["0861", "5266"]);
+  assert.deepEqual(items[0], { i: "0861", n: "cable seated row", c: "strength", b: "back", e: "cable", t: "upper back", s: ["biceps"], x: 1, m: "fUBheHs" });
+  assert.equal(items[1].n, "air twisting crunch");
+  assert.equal(items[1].m, undefined, "media names only for ExerciseDB entries");
+  assert.deepEqual(details[bucketOf("0861")]["0861"], { d: "Row.", st: ["Sit.", "Pull."] });
+  assert.throws(() => compactCatalogue([{ id: "1" }]), /bad id/);
+  assert.throws(() => compactCatalogue([{ id: "0001", name: "a" }, { id: "0001", name: "b" }]), /duplicate/);
+  assert.throws(() => buildOg(entries, "main"), /sha/);
+  assert.throws(() => buildOg(entries, SHA, { media }), /media-sha/);
+  assert.equal(buildOg(entries, SHA, { media, mediaSha: SHA }).meta.mediaSha, SHA);
 });

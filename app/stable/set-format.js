@@ -1,6 +1,7 @@
 // Human-readable names and the per-set CSV (format: liftiq-set v1). Pure functions.
 import { slugify } from "./exercises.js";
-import { analyzeSet } from "./analysis/pulses.js";
+import { analyzeByMount } from "./analysis/auto.js";
+import { mountOfSet } from "./method-labels.js";
 import { CSV_COLUMNS } from "./protocol.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -31,10 +32,13 @@ export function repsText(n) {
 
 /** "Seated cable row · Set 2 · 45 kg · 8 reps · 22 Nov 2026 14:05" (weight omitted when unknown). */
 export function setLabel(set) {
-  return [
-    set.exerciseName, `Set ${set.setNumber}`, hasWeight(set.weightKg) ? `${formatWeight(set.weightKg)} kg` : null,
-    repsText(set.repsConfirmed), formatDateTime(set.startedAt),
-  ].filter(Boolean).join(" · ");
+  return [set.exerciseName, shortSetLabel(set), formatDateTime(set.startedAt)].filter(Boolean).join(" · ");
+}
+
+/** "Set 2 · 40 kg · 8 reps": for places that already show the exercise and the date. */
+export function shortSetLabel(set) {
+  return [`Set ${set.setNumber}`, hasWeight(set.weightKg) ? `${formatWeight(set.weightKg)} kg` : null, repsText(set.repsConfirmed)]
+    .filter(Boolean).join(" · ");
 }
 
 function baseFileName(set) {
@@ -70,7 +74,7 @@ function cell(value) {
 const num = (x, d) => (Number.isFinite(x) ? Number(x.toFixed(d)) : "");
 
 /** Vertical acceleration and velocity aligned to the stored samples (by timestamp). */
-export function verticalSeries(samples, analysis = analyzeSet(samples)) {
+export function verticalSeries(samples, analysis = analyzeByMount(samples, { mount: "stack" })) {
   const byTime = new Map();
   analysis.series.t.forEach((t, i) => byTime.set(t, i));
   return samples.map((s) => {
@@ -79,7 +83,7 @@ export function verticalSeries(samples, analysis = analyzeSet(samples)) {
   });
 }
 
-export function buildSetCsv(set, samples, analysis = analyzeSet(samples)) {
+export function buildSetCsv(set, samples, analysis = analyzeByMount(samples, { mount: mountOfSet(set), includeSetupPull: "auto" })) {
   const header = [
     ["format", "liftiq-set v1"],
     ["exercise", set.exerciseName],
@@ -89,6 +93,7 @@ export function buildSetCsv(set, samples, analysis = analyzeSet(samples)) {
     ["reps_detected_excluding_setup", set.repsDetectedExcludingSetup],
     ["setup_pull_flagged", set.setupPullFlagged ? "yes" : "no"],
     ["setup_pull_included", set.setupPullIncluded ? "yes" : "no"],
+    ["analysis_method", analysis.method ?? "pulse"],
     ["reps_confirmed", set.repsConfirmed],
     ["reps_source", set.repsSource],
     ["firmware_version", set.firmwareVersion ?? ""],
@@ -98,9 +103,11 @@ export function buildSetCsv(set, samples, analysis = analyzeSet(samples)) {
     ["note", String(set.note ?? "").replace(/[\r\n]+/g, " ")],
   ].map(([k, v]) => `# ${k}: ${v}`);
   const vert = verticalSeries(samples, analysis);
-  const columns = [...CSV_COLUMNS, "vert_accel_m_s2", "vert_velocity_m_s"];
+  const tilt = analysis.method === "tilt";
+  const columns = [...CSV_COLUMNS, ...(tilt ? ["tilt_angle_deg"] : ["vert_accel_m_s2", "vert_velocity_m_s"])];
   const rows = samples.map((s, i) => columns.map((c) => {
     if (c === "actual_rep_count") return cell(set.repsConfirmed);
+    if (c === "tilt_angle_deg") return cell(num(vert[i].v, 2));
     if (c === "vert_accel_m_s2") return cell(num(vert[i].a, 3));
     if (c === "vert_velocity_m_s") return cell(num(vert[i].v, 3));
     return cell(s[c]);

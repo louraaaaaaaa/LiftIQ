@@ -9,16 +9,17 @@ export const PAGE_SIZE = 40;
 
 // ---- sensor support ---------------------------------------------------------------------------
 export const SUPPORT = Object.freeze({ SUPPORTED: "supported", EXPERIMENTAL: "experimental", UNSUPPORTED: "unsupported", UNKNOWN: "unknown" });
-export const SUPPORT_BADGE = Object.freeze({
-  supported: "Rep analysis: validated for cable stack",
-  experimental: "Rep analysis: experimental",
-  unsupported: "Rep analysis: not supported",
+// Shown on the weight screen (note) and the review screen (warning); nothing for supported or unknown equipment.
+export const SUPPORT_NOTE = Object.freeze({
+  supported: "",
+  experimental: "Rep counting is experimental on this kind of machine.",
+  unsupported: "Rep counting is not made for this equipment.",
   unknown: "",
 });
 export const SUPPORT_WARNING = Object.freeze({
   supported: "",
-  experimental: "Rep analysis is experimental for this kind of machine (the weight moves on an arc or on a sled). Check the count and edit it if needed.",
-  unsupported: "Rep analysis is not validated for this equipment (free weights, body weight, bands or cardio). The count may be wrong: check it and edit it if needed.",
+  experimental: "Rep counting is experimental on this kind of machine. Check the count.",
+  unsupported: "Rep counting is not made for this equipment (free weights, body weight, bands, cardio). Check the count.",
   unknown: "",
 });
 
@@ -34,6 +35,9 @@ export const EQUIPMENT_CLASS = Object.freeze({
   rope: "unsupported", weighted: "unsupported", "bosu ball": "unsupported", roller: "unsupported", "wheel roller": "unsupported",
   hammer: "unsupported", tire: "unsupported", "upper body ergometer": "unsupported", "skierg machine": "unsupported",
   "stationary bike": "unsupported", "elliptical machine": "unsupported", "stepmill machine": "unsupported",
+  // openGym catalogue additions
+  "suspension trainer": "unsupported", "massage ball": "unsupported", "weight plate": "unsupported", landmine: "unsupported",
+  sandbag: "unsupported", macebell: "unsupported",
 });
 
 /** Equipment text (dataset value or a LiftIQ seed label such as "Cable stack") -> supported | experimental | unsupported | unknown. */
@@ -70,12 +74,17 @@ export function pictogramFor(name) {
   return "custom";
 }
 
-/** Compact record (build-index.mjs short keys) -> the details object kept under `ds`. */
+/**
+ * Compact record (build-opengym-index.mjs short keys) -> the details object kept under `ds`.
+ * Description and steps are not in the list: `loadExerciseDetails` fetches them when an exercise is opened.
+ * Media names exist only for the ExerciseDB entries (`x: 1`); the others have `media: null`.
+ */
 export function expandRecord(r) {
+  const media = r.m || null;
   return {
-    id: r.i, name: r.n, category: r.c, bodyPart: r.b, equipment: r.e, target: r.t, muscleGroup: r.g,
-    secondary: r.s || [], steps: r.st || [], media: r.m,
-    imageFile: r.im || `${r.i}-${r.m}.jpg`, gifFile: r.gf || `${r.i}-${r.m}.gif`,
+    id: r.i, name: r.n, category: r.c || "", bodyPart: r.b, equipment: r.e, target: r.t,
+    secondary: r.s || [], steps: r.st || [], description: r.d || "", exerciseDb: r.x === 1, media,
+    imageFile: media ? r.im || `${r.i}-${media}.jpg` : null, gifFile: media ? r.gf || `${r.i}-${media}.gif` : null,
   };
 }
 
@@ -116,23 +125,28 @@ export function buildLibrary({ seeds = [], custom = [], records = [] } = {}) {
 
 export function facets(library) {
   const uniq = (get) => [...new Set(library.map(get).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  return { bodyParts: uniq((e) => e.ds?.bodyPart), targets: uniq((e) => e.ds?.target), equipment: uniq((e) => e.ds?.equipment) };
+  return { bodyParts: uniq((e) => e.ds?.bodyPart), targets: uniq((e) => e.ds?.target), equipment: uniq((e) => e.ds?.equipment), categories: uniq((e) => e.ds?.category) };
 }
 
 // ---- filter / search / pagination ----------------------------------------------------------------
 const haystack = (e) => [e.name, ...(e.aliases || []), e.machine, ...(e.muscles || []), e.ds?.bodyPart, e.ds?.target, e.ds?.equipment, ...(e.ds?.secondary || [])].filter(Boolean).join(" ").toLowerCase();
 
 /**
- * chip: "stack" (default; supported equipment, plus the user's own machines) or "all".
+ * chip: "stack" (default; supported equipment, plus the user's own machines), "sensor" (supported or experimental,
+ * plus the user's own machines) or "all". category: the catalogue type (strength, calisthenics, ...).
  * lastBy: { [exerciseId]: { startedAt } } puts recently used entries first (newest first).
  */
-export function filterExercises(library, { chip = "stack", bodyPart = "", target = "", equipment = "", query = "", lastBy = {} } = {}) {
+/** targets: a list of catalogue targets (a muscle group of a split slot); an exercise matches on its target. */
+export function filterExercises(library, { chip = "stack", bodyPart = "", target = "", targets = [], equipment = "", category = "", query = "", lastBy = {} } = {}) {
   const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const out = library.filter((e) => {
     if (chip === "stack" && !(e.support === SUPPORT.SUPPORTED || e.kind === "custom")) return false;
+    if (chip === "sensor" && !(e.support === SUPPORT.SUPPORTED || e.support === SUPPORT.EXPERIMENTAL || e.kind === "custom")) return false;
     if (bodyPart && e.ds?.bodyPart !== bodyPart) return false;
     if (target && e.ds?.target !== target) return false;
+    if (targets.length && !targets.includes(e.ds?.target)) return false;
     if (equipment && e.ds?.equipment !== equipment) return false;
+    if (category && e.ds?.category !== category) return false;
     if (words.length) { const h = haystack(e); if (!words.every((w) => h.includes(w))) return false; }
     return true;
   });
@@ -153,6 +167,28 @@ export function paginate(list, page = 0, size = PAGE_SIZE) {
 
 // ---- loading --------------------------------------------------------------------------------------
 /** Fetch the generated index. Throws on any problem; the app then continues with the seeds only. */
+export const DETAILS_URL = (bucket) => `./assets/exercise-db/details/${bucket}.json`;
+export const DETAIL_BUCKETS = 16;
+export const detailBucket = (dsId) => String(Number.parseInt(dsId, 10) % DETAIL_BUCKETS);
+const detailCache = new Map();
+
+/** Description and steps of a catalogue exercise: { description, steps }, or null when not found / offline. Cached per file. */
+export async function loadExerciseDetails(dsId, fetchFn = globalThis.fetch) {
+  if (!/^\d{4,}$/.test(String(dsId ?? ""))) return null;
+  const bucket = detailBucket(dsId);
+  if (!detailCache.has(bucket)) {
+    detailCache.set(bucket, (async () => {
+      const res = await fetchFn(DETAILS_URL(bucket));
+      if (!res.ok) throw new Error("exercise details not available");
+      return res.json();
+    })().catch((e) => { detailCache.delete(bucket); throw e; }));
+  }
+  try {
+    const d = (await detailCache.get(bucket))[dsId];
+    return d ? { description: d.d || "", steps: d.st || [] } : null;
+  } catch { return null; }
+}
+
 export async function loadExerciseIndex(fetchFn = globalThis.fetch) {
   const [metaRes, listRes] = await Promise.all([fetchFn(META_URL), fetchFn(INDEX_URL)]);
   if (!metaRes.ok || !listRes.ok) throw new Error("exercise index not available");

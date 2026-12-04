@@ -11,6 +11,9 @@ export function slugify(text) {
   return slug || "exercise";
 }
 
+// Mount of the sensor: "stack" (travels along the cable), "rotary" (swings with an arm) or "auto" (decided from the data).
+const STACK_SEEDS = new Set(["seated-cable-row", "triceps-pushdown", "cable-biceps-curl"]);
+
 export const SEED_EXERCISES = Object.freeze([
   { id: "seated-cable-row", name: "Seated cable row", machine: "Cable stack", muscles: ["Back", "Biceps"], cue: "Sit tall, pull the handle to your belly, squeeze the shoulder blades, return slowly.", pictogram: "row" },
   { id: "lat-pulldown", name: "Lat pulldown", machine: "Cable stack", muscles: ["Lats", "Biceps"], cue: "Pull the bar to the upper chest with elbows down, control the way up.", pictogram: "pulldown" },
@@ -22,7 +25,7 @@ export const SEED_EXERCISES = Object.freeze([
   { id: "triceps-pushdown", name: "Cable triceps pushdown", machine: "Cable stack", muscles: ["Triceps"], cue: "Elbows pinned to the sides, push down to full extension, return slowly.", pictogram: "pushdown" },
   { id: "cable-biceps-curl", name: "Cable biceps curl", machine: "Cable stack", muscles: ["Biceps"], cue: "Upper arms still, curl the handle to the shoulders, lower slowly.", pictogram: "curl" },
   { id: "cable-fly", name: "Pec deck (machine fly)", aliases: ["Cable fly", "Pec fly", "Chest fly"], machine: "Stack machine", muscles: ["Chest"], cue: "Elbows slightly bent, bring the pads together in front of the chest, return slowly.", pictogram: "fly" },
-].map((e) => Object.freeze({ ...e, opengymId: null, image: null, custom: false })));
+].map((e) => Object.freeze({ ...e, mount: STACK_SEEDS.has(e.id) ? "stack" : "auto", opengymId: null, image: null, custom: false })));
 
 export function customExercise(name, note = "", uuid = () => globalThis.crypto.randomUUID()) {
   const clean = String(name ?? "").trim().slice(0, 60);

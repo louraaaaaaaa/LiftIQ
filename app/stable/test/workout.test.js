@@ -535,7 +535,7 @@ test("storage interface (memory): sets, samples, workouts, deletion and isolatio
 });
 
 test("settings are sanitised", () => {
-  assert.deepEqual(sanitizeSettings({ restS: -5, stepKg: 0 }), { restS: 90, stepKg: 5, restByExercise: {} });
+  assert.deepEqual(sanitizeSettings({ restS: -5, stepKg: 0 }), { restS: 90, stepKg: 5, restByExercise: {}, mountByExercise: {} });
   assert.equal(sanitizeSettings({ restS: 120.4, stepKg: 2.5 }).restS, 120);
   assert.deepEqual(summaryRows([{ setNumber: 2, weightKg: 1, repsConfirmed: 3, metrics: {} }, { setNumber: 1, weightKg: 1, repsConfirmed: 4 }]).map((r) => r.setNumber), [1, 2]);
   assert.equal(buildExerciseReportData({ id: "b", exerciseId: "e", exerciseName: "E", startedAt: "x" }, []).sets.length, 0);

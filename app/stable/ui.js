@@ -1,4 +1,4 @@
-import { PHASE_NAMES, describeBattery, describeInfo } from "./protocol.js";
+import { describeBattery, describeInfo } from "./protocol.js";
 import { STATES } from "./session.js";
 import { LAB } from "./raw-session.js";
 
@@ -6,7 +6,8 @@ const IDS = [
   "sensorStatus", "statusText", "batteryChip", "batteryChipFill", "batteryChipText",
   "browserNotice", "errorNotice", "errorText", "dismissErrorButton",
   "workoutPage", "historyPage", "sensorPage", "workoutTab", "historyTab", "sensorTab",
-  "stateLabel", "phaseBadge", "repCount",
+  "homePage", "exercisesPage", "homeTab", "exercisesTab",
+  "stateLabel", "repCount",
   "elapsedTime", "sessionMessage",
   "calibrationPanel", "calibrationTitle", "calibrationTime", "calibrationProgress", "calibrationFill",
   "calibrationNote", "calibrationActions", "continueSetButton", "retryCalibrationButton",
@@ -14,12 +15,12 @@ const IDS = [
   "totalAccel", "dynamicAccel", "axisX", "axisY", "axisZ", "telemetryChart",
   "historyCount", "historyList", "storageNote", "legacyHistory", "legacyCount", "workoutHistory",
   "sensorName", "connectButton", "connectLabel", "calibrateButton",
-  "bluetoothState", "streamState", "calibrationState", "firmwareInfo", "appVersion", "devBadge",
+  "deviceStatus", "streamState", "firmwareInfo", "appVersion", "devBadge", "signalSection", "thresholdFields",
   "batteryLevelFill", "batteryValue", "batteryVoltage",
   "customSensorName", "sensorSettingsForm", "startThreshold", "reversalThreshold", "restThreshold",
   "saveSensorSettings", "settingsMessage",
   "debugPanel", "debugState", "debugCalibration", "debugRate", "debugCounts", "debugBattery", "debugAge", "debugHex",
-  "labPage", "devToolsToggle", "creditsList", "devTools", "openLabButton", "labBackButton", "connPanel", "connPanelName", "connPanelDetail", "connPanelButton", "labStateLabel", "labIntro", "labExercise", "labLoad", "labRom", "labNotes",
+  "labPage", "devToolsToggle", "creditsList", "devTools", "openLabButton", "labBackButton", "connPanel", "connPanelName", "connPanelButton", "labStateLabel", "labIntro", "labExercise", "labLoad", "labRom", "labNotes",
   "labProgressPanel", "labProgressTitle", "labProgressValue", "labProgressBar", "labProgressFill", "labMessage",
   "labArmButton", "labStartButton", "labStopButton", "labDownloadButton", "labSaveButton", "labEraseButton",
   "labDiscardButton", "rawCount", "rawList",
@@ -29,13 +30,13 @@ const IDS = [
 const EXPECTED_CALIBRATION_MS = 5500;
 const FIRMWARE_STATUS_NAMES = ["0 none", "1 calibrating", "2 calibrated", "3 failed"];
 const STATE_LABELS = {
-  [STATES.DISCONNECTED]: "NOT CONNECTED",
-  [STATES.IDLE]: "READY",
-  [STATES.CALIBRATING]: "CALIBRATING",
-  [STATES.RECORDING]: "RECORDING",
-  [STATES.PAUSED]: "PAUSED",
-  [STATES.REVIEWING]: "REVIEW",
-  [STATES.SAVING]: "SAVING",
+  [STATES.DISCONNECTED]: "Not connected",
+  [STATES.IDLE]: "Ready",
+  [STATES.CALIBRATING]: "Calibrating",
+  [STATES.RECORDING]: "Recording",
+  [STATES.PAUSED]: "Paused",
+  [STATES.REVIEWING]: "Review",
+  [STATES.SAVING]: "Saving",
 };
 
 export function collectElements() {
@@ -61,7 +62,6 @@ export class Views {
     this.el = elements;
     this.lastState = null;
     this.snapshot = null;
-    this.reviewView = "question";
   }
 
   // ---- generic -----------------------------------------------------------
@@ -72,12 +72,16 @@ export class Views {
 
   showPage(name) {
     const pages = {
+      home: [this.el.homePage, this.el.homeTab],
       workout: [this.el.workoutPage, this.el.workoutTab],
+      exercises: [this.el.exercisesPage, this.el.exercisesTab],
       history: [this.el.historyPage, this.el.historyTab],
       lab: [this.el.labPage, null],
       sensor: [this.el.sensorPage, this.el.sensorTab],
     };
-    // The Lab is not a tab any more: it lives under Sensor > Developer tools, so Sensor stays highlighted.
+    this.page = name;
+    document.body.dataset.page = name;
+    // The Lab lives under Sensor > Developer tools, so Sensor stays highlighted.
     const selected = name === "lab" ? "sensor" : name;
     for (const [pageName, [page, tab]] of Object.entries(pages)) {
       page.hidden = pageName !== name;
@@ -89,7 +93,7 @@ export class Views {
   }
 
   // ---- session snapshot ----------------------------------------------------
-  render(snap, { sensorName, database, connectionPending }) {
+  render(snap, { sensorName, connectionPending }) {
     const el = this.el;
     const previous = this.lastState;
     this.lastState = snap.state;
@@ -101,40 +105,22 @@ export class Views {
     document.body.classList.toggle("is-recording", snap.state === STATES.RECORDING || snap.state === STATES.PAUSED);
     el.sensorStatus.classList.toggle("is-connected", snap.connected);
     el.statusText.textContent = this.#statusText(snap, sensorName, connectionPending);
-    el.stateLabel.textContent = STATE_LABELS[snap.state] || snap.state.toUpperCase();
+    el.stateLabel.textContent = STATE_LABELS[snap.state] || snap.state;
     el.sensorName.textContent = snap.connected ? sensorName : "Not connected";
-    el.bluetoothState.textContent = snap.connected ? "Connected" : "Disconnected";
-    el.calibrationState.textContent = !snap.connected
-      ? "Not connected"
-      : snap.state === STATES.CALIBRATING ? "Calibrating…"
-      : snap.firmwareStatus === 2 ? "Calibrated"
-      : snap.firmwareStatus === 3 ? "Calibration failed"
-      : snap.firmwareStatus === 1 ? "Calibrating…"
-      : "Not calibrated";
 
-    if (snap.state === STATES.PAUSED) {
-      el.phaseBadge.textContent = "PAUSED";
-      el.phaseBadge.classList.remove("phase-active");
-    } else if (snap.state === STATES.RECORDING) {
-      el.phaseBadge.textContent = PHASE_NAMES[snap.phase] ?? "IDLE";
-      el.phaseBadge.classList.toggle("phase-active", snap.phase !== 0);
-    } else {
-      el.phaseBadge.textContent = snap.state === STATES.CALIBRATING ? "CALIBRATING" : "IDLE";
-      el.phaseBadge.classList.remove("phase-active");
-    }
-    if (snap.message) el.sessionMessage.textContent = snap.message;
-
-    el.stopButton.textContent = snap.stopLabel === "Stop set" ? "STOP SET" : snap.stopLabel;
+    el.stopButton.textContent = snap.stopLabel;
     el.stopButton.disabled = !snap.canStop;
     el.connectButton.disabled = connectionPending;
     el.connectLabel.textContent = connectionPending ? "Connecting…" : snap.connected ? "Disconnect" : "Connect sensor";
-    el.connPanelButton.textContent = connectionPending ? "Connecting…" : snap.connected ? "Disconnect" : "Connect sensor";
-    el.connPanelButton.disabled = connectionPending;
-    el.connPanelName.textContent = snap.connected ? sensorName : "Sensor not connected";
-    el.connPanelDetail.textContent = snap.connected ? " · connected" : " · turn Bluetooth on and press Connect";
+    el.connectButton.classList.toggle("button-primary", !snap.connected);
+    el.connectButton.classList.toggle("button-secondary", snap.connected);
     el.connectButton.classList.toggle("is-connected", snap.connected);
+    el.connPanelName.textContent = snap.connected ? sensorName : "Not connected";
+    if (!snap.connected) {
+      el.connPanel.hidden = true;
+      el.sensorStatus.setAttribute("aria-expanded", "false");
+    }
     el.calibrateButton.disabled = !snap.canStart;
-    void database;
     const settingsLocked = inSet || snap.state === STATES.REVIEWING || snap.state === STATES.SAVING;
     for (const input of [el.customSensorName, el.startThreshold, el.reversalThreshold, el.restThreshold, el.saveSensorSettings]) {
       input.disabled = settingsLocked;
@@ -147,11 +133,11 @@ export class Views {
 
   #statusText(snap, sensorName, connectionPending) {
     if (connectionPending) return "Connecting…";
-    if (!snap.connected) return "Sensor not connected";
+    if (!snap.connected) return "Connect sensor";
     if (snap.state === STATES.RECORDING) return `${sensorName} · recording`;
     if (snap.state === STATES.PAUSED) return `${sensorName} · paused`;
     if (snap.state === STATES.CALIBRATING) return "Calibrating sensor…";
-    return `${sensorName} connected`;
+    return sensorName;
   }
 
   #renderCalibration(snap, previous) {
@@ -166,7 +152,7 @@ export class Views {
     el.continueSetButton.hidden = !snap.canContinue;
     el.calibrationTitle.textContent = needsAction
       ? "Calibration is taking longer than expected"
-      : "Calibrating — keep the sensor still";
+      : "Calibrating, keep the sensor still";
     el.calibrationNote.textContent = snap.message;
     this.updateCalibrationProgress();
   }
@@ -186,15 +172,13 @@ export class Views {
     const snap = this.snapshot;
     if (snap?.session?.startedAt && (snap.state === STATES.RECORDING || snap.state === STATES.PAUSED)) {
       this.el.elapsedTime.textContent = formatElapsed(now - new Date(snap.session.startedAt).getTime());
-    } else if (snap?.state === STATES.IDLE || snap?.state === STATES.DISCONNECTED) {
-      // keep the last value until the next set starts
     }
   }
 
   resetLive() {
     const el = this.el;
-    el.totalAccel.innerHTML = "—<small> m/s²</small>";
-    el.dynamicAccel.innerHTML = "—<small> m/s²</small>";
+    el.totalAccel.textContent = "—";
+    el.dynamicAccel.textContent = "—";
     el.axisX.textContent = "—";
     el.axisY.textContent = "—";
     el.axisZ.textContent = "—";
@@ -209,35 +193,33 @@ export class Views {
     el.axisX.textContent = reading.ax.toFixed(2);
     el.axisY.textContent = reading.ay.toFixed(2);
     el.axisZ.textContent = reading.az.toFixed(2);
-    el.totalAccel.innerHTML = `${reading.totalAccel.toFixed(2)}<small> m/s²</small>`;
-    el.dynamicAccel.innerHTML = `${reading.dynamicAccel.toFixed(2)}<small> m/s²</small>`;
+    el.totalAccel.textContent = reading.totalAccel.toFixed(2);
+    el.dynamicAccel.textContent = reading.dynamicAccel.toFixed(2);
   }
 
   // ---- device status ---------------------------------------------------------
   renderDevice({ connected, lastTelemetryAt, batteryMillivolts, info = null }) {
     const el = this.el;
-    el.firmwareInfo.textContent = connected ? describeInfo(info) : "Not connected";
+    el.deviceStatus.hidden = !connected;
+    el.firmwareInfo.textContent = connected ? describeInfo(info) : "—";
     const fresh = lastTelemetryAt !== null && Date.now() - lastTelemetryAt < 3000;
-    el.streamState.textContent = !connected ? "Waiting for connection" : fresh ? "Receiving data" : "No recent data";
+    el.streamState.textContent = !connected ? "Not connected" : fresh ? "Receiving" : "No recent data";
 
     const battery = connected ? describeBattery(batteryMillivolts) : { kind: "disconnected" };
-    let chip = "—";
-    let value = "—%";
-    let detail = "Sensor not connected";
+    let value = "—";
+    let detail = "";
     let width = 0;
-    if (battery.kind === "waiting") detail = "Waiting for first sensor packet";
     if (battery.kind === "none") {
-      chip = "No battery";
       value = "No battery";
       detail = battery.message;
     }
     if (battery.kind === "ok") {
-      chip = `${battery.percent}%`;
       value = `${battery.percent}%`;
-      detail = `${battery.volts.toFixed(2)} V (estimate)`;
+      detail = `${battery.volts.toFixed(2)} V, estimated`;
       width = battery.percent;
     }
-    el.batteryChipText.textContent = chip;
+    el.batteryChip.hidden = !(battery.kind === "ok" || battery.kind === "none");
+    el.batteryChipText.textContent = value;
     el.batteryChipFill.style.width = `${width}%`;
     el.batteryChip.dataset.kind = battery.kind;
     el.batteryValue.textContent = value;
@@ -256,7 +238,7 @@ export class Views {
     el.debugCounts.textContent = `${stats.total} / ${stats.dropped} / ${stats.invalid}`;
     el.debugBattery.textContent = batteryMillivolts === null
       ? "—"
-      : `${batteryMillivolts} mV (pin ≈ ${Math.round(batteryMillivolts / 2)} mV)`;
+      : `${batteryMillivolts} mV / ${Math.round(batteryMillivolts / 2)} mV`;
     el.debugAge.textContent = stats.lastAgeMs === null ? "—" : `${(stats.lastAgeMs / 1000).toFixed(1)} s`;
     el.debugHex.textContent = stats.lastHex || "—";
   }
@@ -265,9 +247,9 @@ export class Views {
   renderLab(snap, liveBusy) {
     const el = this.el;
     const labels = {
-      [LAB.UNAVAILABLE]: "UNAVAILABLE", [LAB.IDLE]: "READY", [LAB.ARMING]: "ARMING", [LAB.ARMED]: "ARMED",
-      [LAB.CAPTURING]: "RECORDING", [LAB.ON_DEVICE]: "ON SENSOR", [LAB.DOWNLOADING]: "DOWNLOADING",
-      [LAB.DOWNLOADED]: "DOWNLOADED", [LAB.SAVING]: "SAVING", [LAB.ERROR]: "ERROR",
+      [LAB.UNAVAILABLE]: "Unavailable", [LAB.IDLE]: "Ready", [LAB.ARMING]: "Arming", [LAB.ARMED]: "Armed",
+      [LAB.CAPTURING]: "Recording", [LAB.ON_DEVICE]: "On sensor", [LAB.DOWNLOADING]: "Downloading",
+      [LAB.DOWNLOADED]: "Downloaded", [LAB.SAVING]: "Saving", [LAB.ERROR]: "Error",
     };
     el.labStateLabel.textContent = labels[snap.state] || snap.state;
     el.labArmButton.disabled = !snap.canArm;
@@ -281,19 +263,19 @@ export class Views {
     const formLocked = snap.state === LAB.ARMING || snap.state === LAB.CAPTURING || snap.state === LAB.SAVING;
     for (const input of [el.labExercise, el.labLoad, el.labRom, el.labNotes]) input.disabled = formLocked;
     if (!snap.connected) {
-      el.labIntro.textContent = "Connect a sensor on the Sensor page to use the Lab.";
+      el.labIntro.textContent = "Connect the sensor to use the Lab.";
     } else if (!snap.supported) {
-      el.labIntro.textContent = "Raw capture is not supported by this sensor firmware. Live set tracking works normally; flash the current firmware to use the Lab.";
+      el.labIntro.textContent = "Raw capture is not supported by this sensor firmware. Flash the current firmware to use the Lab.";
     } else if (liveBusy) {
-      el.labIntro.textContent = "A normal set is running. Finish it before using the Lab.";
+      el.labIntro.textContent = "Finish the running set first.";
     } else {
-      el.labIntro.textContent = "Records raw accelerometer and gyroscope data (200 Hz) on the sensor, then downloads it for offline analysis. Hold still during Arm, press Start, do the set, press Stop.";
+      el.labIntro.textContent = "Records raw accelerometer and gyroscope data at 200 Hz on the sensor, then downloads it. Hold still during Arm, press Start, do the set, press Stop.";
     }
     let title = "";
     let value = "";
     let percent = null;
     if (snap.state === LAB.ARMING) {
-      title = "Hold the sensor still — calibrating";
+      title = "Hold the sensor still";
       percent = snap.armPercent;
       value = `${percent}%`;
     } else if (snap.state === LAB.CAPTURING) {
@@ -322,7 +304,7 @@ export class Views {
     el.rawCount.textContent = `${records.length} ${records.length === 1 ? "capture" : "captures"}`;
     el.rawList.replaceChildren();
     if (records.length === 0) {
-      el.rawList.innerHTML = '<div class="empty-history"><strong>No raw captures yet</strong><span>Saved captures appear here with a CSV download. Put exported files in data/recordings/raw/.</span></div>';
+      el.rawList.innerHTML = '<p class="empty-history">No captures yet. Exported files go in <code>data/recordings/raw/</code>.</p>';
       return;
     }
     for (const record of records) {

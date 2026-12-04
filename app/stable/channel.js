@@ -3,4 +3,4 @@
 // CHANNEL "dev" turns on the DEV badge and the "-dev" version/branding; "stable" is the
 // published app. Branding in index.html / manifest / sw.js is rewritten by the release tool too.
 export const CHANNEL = "stable";
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";

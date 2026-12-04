@@ -4,33 +4,28 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#101510">
-    <meta name="description" content="Track LiftIQ sets on your phone or computer.">
+    <meta name="description" content="Track your gym workouts with the LiftIQ sensor: live rep counting set by set.">
     <title>LiftIQ | Set tracker</title>
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
+    <script src="./appearance.js"></script>
     <link rel="stylesheet" href="./styles.css">
   </head>
+  <!-- Layout and look after openGym (https://github.com/DuarteSantos8/openGym, AGPL-3.0), rebuilt in plain HTML/CSS. -->
   <body>
-    <header class="masthead">
-      <a class="brand" href="./" aria-label="LiftIQ home">
-        <span class="brand-mark" aria-hidden="true">L</span>
-        <span>Lift<span class="brand-accent">IQ</span></span>
-
-      </a>
-      <div class="header-status">
-        <button class="sensor-status top-status" id="sensorStatus" type="button" aria-expanded="false" aria-controls="connPanel">
-          <span class="status-light" aria-hidden="true"></span>
-          <span id="statusText">Sensor not connected</span>
-        </button>
-        <span class="battery-chip" id="batteryChip" title="Sensor battery (estimate)">
-          <span class="battery-icon battery-icon-small" aria-hidden="true"><span id="batteryChipFill"></span></span>
-          <span id="batteryChipText">—</span>
-        </span>
-      </div>
-    </header>
+    <div class="top-status">
+      <button class="sensor-status" id="sensorStatus" type="button" aria-expanded="false" aria-controls="connPanel">
+        <span class="status-light" aria-hidden="true"></span>
+        <span id="statusText">Connect sensor</span>
+      </button>
+      <span class="battery-chip" id="batteryChip" title="Sensor battery (estimate)" hidden>
+        <span class="battery-icon battery-icon-small" aria-hidden="true"><span id="batteryChipFill"></span></span>
+        <span id="batteryChipText"></span>
+      </span>
+    </div>
     <section class="conn-panel" id="connPanel" aria-label="Sensor connection" hidden>
-      <div class="conn-info"><b id="connPanelName">Not connected</b><span class="muted" id="connPanelDetail"></span></div>
-      <button class="button button-primary compact" id="connPanelButton" type="button">Connect sensor</button>
+      <div class="conn-info"><b id="connPanelName">Not connected</b></div>
+      <button class="button button-secondary compact" id="connPanelButton" type="button">Disconnect</button>
     </section>
 
     <main>
@@ -40,349 +35,121 @@
         <button class="notice-dismiss" id="dismissErrorButton" type="button" aria-label="Dismiss message">×</button>
       </div>
 
-      <section id="workoutPage" class="app-page" aria-label="Train">
-        <!-- persistent workout header: back, machine, set, weight, sensor chip + stage stepper -->
-        <section class="workout-bar" id="workoutBar" aria-label="Current workout" hidden>
-          <div class="bar-row">
-            <button class="bar-back" id="backButton" type="button" aria-label="Back one step"><span aria-hidden="true">←</span> Back</button>
-            <div class="bar-title"><b id="barMachine">Machine</b><span id="barMeta"></span></div>
-            <span class="chip" id="barSensor"><i class="status-light" aria-hidden="true"></i><span id="barSensorText">Sensor</span></span>
-          </div>
-          <ol class="stage-stepper" id="stageStepper" aria-label="Workout stages">
-            <li data-stage="machine">Machine</li><li data-stage="weight">Weight</li><li data-stage="ready">Ready</li><li data-stage="set">Set</li><li data-stage="review">Review</li><li data-stage="rest">Rest</li>
-          </ol>
-        </section>
-        <p class="sr-only" id="stageAnnounce" role="status" aria-live="polite"></p>
-        <div class="confirm-row" id="confirmRow" role="group" aria-label="Please confirm" hidden>
-          <span id="confirmText">Really?</span>
-          <button class="button button-stop" id="confirmYes" type="button">Yes</button>
-          <button class="button button-secondary" id="confirmNo" type="button">No</button>
-        </div>
-
-        <aside class="resume-banner" id="resumeBanner" role="region" aria-label="Interrupted workout" hidden>
+      <!-- HOME -->
+      <section id="homePage" class="app-page" aria-labelledby="homeTitle">
+        <header class="og-head">
           <div>
-            <strong>Workout in progress</strong>
-            <span id="resumeText">You have an unfinished workout.</span>
+            <h1 class="og-title" id="homeTitle">Lift<span class="brand-accent">IQ</span>
+</h1>
+            <p class="og-sub" id="homeDate"></p>
           </div>
-          <div class="resume-actions" id="resumeActions">
-            <button class="button button-primary" id="resumeWorkoutButton" type="button">Resume</button>
-            <button class="button button-secondary" id="discardWorkoutButton" type="button">Discard</button>
-          </div>
-          <div class="resume-actions" id="resumeConfirm" hidden>
-            <span>Really discard? Saved sets stay in History.</span>
-            <button class="button button-stop" id="discardWorkoutYes" type="button">Yes</button>
-            <button class="button button-secondary" id="discardWorkoutNo" type="button">No</button>
-          </div>
-        </aside>
-
-        <!-- legacy calibration panel: only used by the older calibrate path (Sensor tab / developer tools) -->
-        <div class="calibration-panel" id="calibrationPanel" tabindex="-1" hidden>
-          <div class="calibration-head">
-            <strong id="calibrationTitle">Calibrating — keep the sensor still</strong>
-            <span class="calibration-time" id="calibrationTime">0 s</span>
-          </div>
-          <div class="progress-track" role="progressbar" aria-labelledby="calibrationTitle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="calibrationProgress">
-            <span id="calibrationFill"></span>
-          </div>
-          <p class="calibration-note" id="calibrationNote">Hold the sensor still for about five seconds.</p>
-          <div class="calibration-actions" id="calibrationActions" hidden>
-            <button class="button button-primary" id="continueSetButton" type="button" hidden>Continue set</button>
-            <button class="button button-secondary" id="retryCalibrationButton" type="button">Retry calibration</button>
-          </div>
-          <div class="calibration-actions" id="calibrationCancelRow" hidden>
-            <button class="button button-secondary" id="calibrationCancelButton" type="button">Cancel</button>
-          </div>
-        </div>
-
-        <!-- 1. MACHINE -->
-        <section id="trainHome" class="train-panel" aria-labelledby="trainHomeTitle">
-          <div class="home-conn" id="homeConn">
-            <i class="status-light" aria-hidden="true"></i>
-            <span id="homeConnText">Sensor not connected</span>
-            <button class="button button-secondary compact" id="homeConnectButton" type="button">Connect</button>
-          </div>
-          <h1 class="page-title" id="trainHomeTitle" tabindex="-1">Choose a machine</h1>
-          <section id="recentBlock" aria-labelledby="recentTitle">
-            <h2 class="grid-title" id="recentTitle">Recent</h2>
-            <ul class="machine-grid" id="recentList"></ul>
-          </section>
-          <form class="own-machine own-machine-top" id="customExerciseForm" autocomplete="off">
-            <label class="setting-field name-field" for="customExerciseName"><span>Type your own machine name</span>
-              <input id="customExerciseName" type="text" maxlength="60" required placeholder="e.g. Hammer Strength row"></label>
-            <button class="button button-primary" type="submit">Use this machine</button>
-          </form>
-          <label class="search-field" for="exerciseSearch"><span class="eyebrow">SEARCH</span>
-            <input id="exerciseSearch" type="search" placeholder="Search name, muscle or equipment" autocomplete="off"></label>
-          <div class="chip-row" id="pickerChips" role="group" aria-label="Which exercises to list">
-            <button class="filter-chip" type="button" data-chip="stack" aria-pressed="true">Stack machines</button>
-            <button class="filter-chip" type="button" data-chip="all" aria-pressed="false">All</button>
-          </div>
-          <details class="filter-box" id="filterBox">
-            <summary>Filters <small id="filterSummary"></small></summary>
-            <div class="filter-grid">
-              <label class="setting-field" for="filterBodyPart"><span>Body part</span><select id="filterBodyPart"><option value="">Any</option></select></label>
-              <label class="setting-field" for="filterTarget"><span>Target muscle</span><select id="filterTarget"><option value="">Any</option></select></label>
-              <label class="setting-field" for="filterEquipment"><span>Equipment</span><select id="filterEquipment"><option value="">Any</option></select></label>
-            </div>
-          </details>
-          <h2 class="grid-title" id="exerciseListTitle">Machines <small id="exerciseCount"></small></h2>
-          <ul class="machine-grid ex-list" id="exerciseList" aria-label="Exercises"></ul>
-          <div id="exerciseSentinel" class="list-sentinel" aria-hidden="true"></div>
-          <button class="button button-secondary full-width" id="showMoreButton" type="button" hidden>Show more</button>
-          <div class="home-footer">
-            <button class="button button-secondary" id="quickSetButton" type="button">Quick set (no machine)</button>
-            <button class="button button-secondary" id="finishWorkoutHomeButton" type="button" hidden>Finish workout</button>
-          </div>
+        </header>
+        <section class="og-card" aria-labelledby="todayTitle">
+          <div class="og-card-head"><p class="og-eyebrow" id="todayEyebrow">Today</p>
+            <button class="og-link today-split-link" id="homeSplitLink" type="button">Choose a split</button></div>
+          <h2 class="og-card-title" id="todayTitle">Ready to train?</h2>
+          <p class="og-muted" id="todayText">Add your machines, then record each set with the sensor. The phone counts the reps as you go.</p>
+          <ol class="today-slots" id="todaySlots" hidden></ol>
+          <button class="og-btn og-btn-primary" id="homeStartButton" type="button">Start workout</button>
+          <div class="today-other" id="todayOther" hidden><span>Or</span><div class="og-chips" id="todayOtherDays"></div></div>
+          <button class="og-link today-empty" id="homeEmptyWorkout" type="button" hidden>Empty workout (pick exercises yourself)</button>
         </section>
-
-        <!-- 2. WEIGHT -->
-        <section id="trainWeight" class="train-panel" aria-labelledby="setupExerciseName" hidden>
-          <div class="weight-head">
-            <div class="weight-photo"><span class="eyebrow">YOUR MACHINE</span><div class="hero hero-small" id="weightHero"></div></div>
-            <div>
-              <p class="eyebrow">SET <b id="setupSetNumber">1</b></p>
-              <h1 class="machine-title" id="setupExerciseName" tabindex="-1">Machine</h1>
-              <p class="last-set" id="setupLast"></p>
-            </div>
+        <section class="og-card og-row-card" aria-labelledby="homeSensorTitle">
+          <span class="og-icon-tile" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M10 10a3 3 0 0 0 0 4M14 10a3 3 0 0 1 0 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </span>
+          <div class="og-row-main">
+            <b id="homeSensorTitle">LiftIQ sensor</b>
+            <small id="homeSensorText">Not connected. Shake it to wake it up.</small>
           </div>
-          <p class="credit-line" id="creditLine" hidden></p>
-          <div class="exercise-info" id="exerciseInfo" hidden>
-            <p class="support-badge" id="supportBadge" data-level="unknown"></p>
-            <p class="exercise-meta" id="exerciseMeta"></p>
-            <details class="more-box ex-details" id="movementBox">
-              <summary>Show movement</summary>
-              <div id="movementBody" class="movement-body"></div>
-            </details>
-            <details class="more-box ex-details" id="instructionsBox">
-              <summary>How to do it</summary>
-              <ol class="instruction-list" id="instructionList"></ol>
-            </details>
-          </div>
-          <div class="weight-block">
-            <span class="eyebrow" id="weightLabel">WEIGHT (STACK) · OPTIONAL</span>
-            <div class="stepper" role="group" aria-labelledby="weightLabel">
-              <button class="button button-secondary stepper-button" id="weightMinus" type="button" aria-label="Decrease weight">−</button>
-              <label class="stepper-value" for="weightInput"><input id="weightInput" type="number" inputmode="decimal" min="0" max="999" step="0.5" placeholder="?"><span>kg</span></label>
-              <button class="button button-secondary stepper-button" id="weightPlus" type="button" aria-label="Increase weight">+</button>
-            </div>
-            <div class="weight-extra">
-              <button class="icon-button" id="weightUnknownButton" type="button">Weight unknown</button>
-              <small class="muted" id="weightStepNote">Step 5 kg</small>
-            </div>
-          </div>
-          <button class="button button-primary big-action" id="continueButton" type="button">Continue <span aria-hidden="true">→</span></button>
-          <button class="button button-secondary full-width" id="changeMachineButton1" type="button">Change machine</button>
-          <details class="rename-box more-box">
-            <summary>Photo, note, name</summary>
-            <div class="more-body">
-              <p class="cue" id="setupCue"></p>
-              <div class="photo-tools">
-                <button class="icon-button" id="takePhotoButton" type="button">Take photo</button>
-                <button class="icon-button" id="pickPhotoButton" type="button">Gallery</button>
-                <button class="icon-button delete-button" id="removePhotoButton" type="button" hidden>Remove photo</button>
-                <input type="file" id="photoCamera" accept="image/*" capture="environment" hidden>
-                <input type="file" id="photoGallery" accept="image/*" hidden>
-              </div>
-              <p class="muted" id="photoMessage" role="status" aria-live="polite"></p>
-              <label class="setting-field name-field" for="setNote"><span>Note <small>optional</small></span>
-                <input id="setNote" type="text" maxlength="200" placeholder="Tempo, grip, how it felt"></label>
-              <label class="setting-field name-field" for="exerciseNameEdit"><span>Machine name</span>
-                <span class="rename-row"><input id="exerciseNameEdit" type="text" maxlength="60">
-                <button class="button button-secondary" id="renameExerciseButton" type="button">Save</button></span></label>
-              <button class="button button-secondary" id="removeMachineButton" type="button" hidden>Remove machine from my list</button>
-            </div>
-          </details>
+          <button class="og-btn og-btn-tinted og-btn-small" id="homeConnectButton" type="button">Connect</button>
         </section>
-
-        <!-- 3. READY CHECK -->
-        <section id="trainReady" class="train-panel" aria-labelledby="readyTitle" hidden>
-          <h1 class="page-title" id="readyTitle" tabindex="-1">Ready check</h1>
-          <div class="sensor-card" id="sensorCard" data-state="offline">
-            <div class="sensor-row">
-              <i class="status-light" aria-hidden="true"></i>
-              <b id="sensorCardTitle">Sensor not connected</b>
-              <span class="chip" id="sensorCardBattery"></span>
-            </div>
-            <button class="button button-primary" id="readyConnectButton" type="button">Connect sensor</button>
-            <div class="still-row" id="stillRow" hidden>
-              <svg class="still-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-bg" cx="22" cy="22" r="18"/><circle class="ring-fg" id="stillRing" cx="22" cy="22" r="18" pathLength="100"/></svg>
-              <div><b id="stillTitle">Keep the machine still</b><p class="muted" id="stillText" role="status" aria-live="polite">For about a second and a half.</p></div>
-            </div>
-            <p class="muted" id="readyHint" hidden>The machine seems to be moving. Press Start when you are in position: recording begins by itself as soon as it is still.</p>
-          </div>
-          <p class="helper-text" id="setupMessage" role="status" aria-live="polite"></p>
-          <button class="button button-primary big-action" id="startSetButton" type="button"><span aria-hidden="true">▶</span> <span id="startSetLabel">Start set</span></button>
-          <button class="button button-secondary full-width" id="changeMachineButton2" type="button">Change machine</button>
-          <section class="signal-section" id="signalSection" aria-labelledby="signalTitle">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">LIVE SENSOR FEED</p>
-                <h2 id="signalTitle">Movement signal</h2>
-              </div>
-              <span class="axes-unit">m/s²</span>
-            </div>
-            <div class="signal-reading">
-              <div class="signal-stat"><span class="metric-label">TOTAL</span><strong id="totalAccel">—<small> m/s²</small></strong></div>
-              <div class="signal-stat"><span class="metric-label">DYNAMIC</span><strong id="dynamicAccel">—<small> m/s²</small></strong></div>
-              <div class="axis-values" aria-label="Acceleration by axis">
-                <span><i class="axis-dot axis-x"></i>X <b id="axisX">—</b></span>
-                <span><i class="axis-dot axis-y"></i>Y <b id="axisY">—</b></span>
-                <span><i class="axis-dot axis-z"></i>Z <b id="axisZ">—</b></span>
-              </div>
-            </div>
-            <canvas id="telemetryChart" aria-label="Recent dynamic acceleration chart" role="img"></canvas>
-          </section>
-        </section>
-
-        <!-- 4. SET -->
-        <section id="trainSet" class="workout-console" aria-label="Current set" hidden>
-          <div class="set-topline">
-            <span class="eyebrow" id="stateLabel">RECORDING</span>
-            <span class="phase-badge" id="phaseBadge">IDLE</span>
-          </div>
-          <p class="conn-lost" id="setConnLost" role="alert" hidden>Sensor connection lost. What was captured so far is kept; press STOP SET to review it.</p>
-          <div class="live-stage">
-            <div class="rep-readout">
-              <span class="eyebrow">REPS · LIVE ESTIMATE</span>
-              <div class="rep-value" id="repCount" aria-live="polite" aria-atomic="true" aria-label="Reps counted so far">0</div>
-              <span class="readout-note" id="repNote">Counts the first (setup) pull too; you can exclude it after the set.</span>
-            </div>
-            <div class="set-details">
-              <div class="elapsed-field">
-                <span class="eyebrow">ELAPSED</span>
-                <strong id="elapsedTime">00:00</strong>
-              </div>
-              <p class="helper-text" id="sessionMessage" role="status" aria-live="polite"></p>
-            </div>
-          </div>
-          <div class="session-actions single">
-            <button class="button button-stop stop-big" id="stopButton" type="button" disabled>STOP SET</button>
-          </div>
-          <button class="button button-secondary full-width" id="cancelSetButton" type="button">Cancel set (discard)</button>
-        </section>
-
-        <!-- 5. REVIEW -->
-        <section id="trainReview" class="train-panel" aria-labelledby="reviewTitle" hidden>
-          <h1 class="review-heading" id="reviewTitle" tabindex="-1">Check your reps</h1>
-          <p class="support-warning" id="supportWarning" role="note" hidden></p>
-          <div class="review-top">
-            <div class="review-count"><b id="reviewCount" aria-live="polite">0</b><span id="reviewCountNote">reps detected</span></div>
-            <label class="switch-row" id="includeSetupRow" for="includeSetupToggle">
-              <input type="checkbox" id="includeSetupToggle" role="switch">
-              <span><b>Include setup pull</b><small id="includeSetupNote">The first, longer pull is not counted.</small></span>
-            </label>
-          </div>
-          <div class="review-actions">
-            <button class="button button-primary big-action" id="confirmRepsButton" type="button">Yes, 0 reps</button>
-            <button class="button button-secondary big-action" id="editCountButton" type="button">Edit count</button>
-          </div>
-          <div id="repEditor" class="rep-editor" hidden>
-            <span class="eyebrow">YOUR REP COUNT</span>
-            <div class="stepper">
-              <button class="button button-secondary stepper-button" id="repMinus" type="button" aria-label="One rep fewer">−</button>
-              <label class="stepper-value" for="repEditInput"><input id="repEditInput" type="number" inputmode="numeric" min="0" max="999" step="1"><span>reps</span></label>
-              <button class="button button-secondary stepper-button" id="repPlus" type="button" aria-label="One rep more">+</button>
-            </div>
-          </div>
-          <p class="helper-text" id="reviewMessage" role="status" aria-live="polite"></p>
-          <div class="weight-block review-weight">
-            <span class="eyebrow" id="reviewWeightLabel">WEIGHT (STACK) · OPTIONAL</span>
-            <div class="stepper" role="group" aria-labelledby="reviewWeightLabel">
-              <button class="button button-secondary stepper-button" id="reviewWeightMinus" type="button" aria-label="Decrease weight">−</button>
-              <label class="stepper-value" for="reviewWeightInput"><input id="reviewWeightInput" type="number" inputmode="decimal" min="0" max="999" step="0.5" placeholder="?"><span>kg</span></label>
-              <button class="button button-secondary stepper-button" id="reviewWeightPlus" type="button" aria-label="Increase weight">+</button>
-            </div>
-          </div>
-          <div id="reviewChart" class="chart-box"></div>
-          <div class="chart-caption"><span>Vertical velocity of the weight stack · numbers = counted reps, S = setup pull (excluded) · estimates</span></div>
-          <dl class="metric-grid" id="reviewMetrics"></dl>
-          <ol class="rep-bars" id="reviewBars" aria-label="Per-rep results"></ol>
-          <button class="button button-stop full-width" id="discardSetButton" type="button">Discard set</button>
-        </section>
-
-        <!-- 6. REST -->
-        <section id="trainRest" class="train-panel rest-panel" aria-labelledby="restTitle" hidden>
-          <h1 class="review-heading" id="restTitle" tabindex="-1">Set saved</h1>
-          <p class="last-set" id="restLast"></p>
-          <div class="rest-clock" id="restClock" role="timer" aria-label="Rest time left"><b id="restCountdown" aria-live="off">1:30</b></div>
-          <div class="progress-track" aria-hidden="true"><span id="restFill"></span></div>
-          <p class="helper-text" id="restStatus" role="status" aria-live="polite"></p>
-          <div class="rest-adjust">
-            <button class="button button-secondary" id="restMinus" type="button">−15 s</button>
-            <button class="button button-secondary" id="skipRestButton" type="button">Skip</button>
-            <button class="button button-secondary" id="restPlus" type="button">+15 s</button>
-          </div>
-          <button class="button button-primary big-action" id="nextSetButton" type="button">Next set</button>
-          <div class="review-actions">
-            <button class="button button-secondary" id="changeMachineButton3" type="button">Change machine</button>
-            <button class="button button-secondary" id="finishExerciseButton" type="button">Finish exercise</button>
-          </div>
-        </section>
-
-        <!-- SUMMARY (after Finish exercise) -->
-        <section id="trainSummary" class="train-panel" aria-labelledby="summaryTitle" hidden>
-          <p class="eyebrow">EXERCISE DONE</p>
-          <h1 class="page-title" id="summaryTitle" tabindex="-1">Summary</h1>
-          <div class="table-wrap">
-            <table class="summary-table" id="summaryTable">
-              <caption class="sr-only">Sets of this exercise</caption>
-              <thead><tr><th scope="col">Set</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Mean peak v (m/s)</th><th scope="col">Velocity loss</th><th scope="col">Rep period (s)</th></tr></thead>
-              <tbody id="summaryBody"></tbody>
-            </table>
-          </div>
-          <!-- W3 hook: the exercise report (buildExerciseReportData in workout.js) plugs in here. -->
-          <p class="muted" id="summaryReportNote">Velocity values are estimates of the weight stack, not of the handle.</p>
-          <div class="review-actions">
-            <button class="button button-primary big-action" id="addExerciseButton" type="button">Add another machine</button>
-            <button class="button button-secondary big-action" id="finishWorkoutButton" type="button">Finish workout</button>
-          </div>
+        <section class="og-card" id="homeRecent" aria-labelledby="homeRecentTitle" hidden>
+          <div class="og-card-head"><h2 class="og-card-title" id="homeRecentTitle">Last workouts</h2>
+            <button class="og-link" id="homeHistoryLink" type="button">History</button></div>
+          <ul class="og-list" id="homeRecentList"></ul>
         </section>
       </section>
 
-      <section id="historyPage" class="app-page" aria-labelledby="historyTitle" hidden>
-        <div class="section-heading page-section-heading">
+      <!-- WORKOUT (the board) -->
+      <section id="workoutPage" class="app-page" aria-label="Workout" hidden>
+        <header class="wk-head">
+          <button class="og-round" id="wkCollapse" type="button" aria-label="Back to Home (the workout keeps running)">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="wk-title"><b id="wkTitle">Workout</b><span id="wkMeta">0:00 · 0/0 sets</span></div>
+          <button class="og-round" id="wkMenuButton" type="button" aria-label="Workout options" aria-expanded="false" aria-controls="wkMenu">
+            <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+          </button>
+          <button class="og-btn og-btn-primary og-btn-small" id="wkFinish" type="button">Finish</button>
+        </header>
+        <div class="wk-progress" aria-hidden="true"><span id="wkProgressFill"></span></div>
+        <div class="og-menu" id="wkMenu" role="group" aria-label="Workout options" hidden>
+          <button class="og-menu-item og-danger" id="wkDiscard" type="button">Discard workout</button>
+        </div>
+        <div class="inline-confirm og-confirm" id="wkConfirm" role="group" hidden>
+          <span id="wkConfirmText"></span>
+          <button class="button button-stop" id="wkConfirmYes" type="button">Yes</button>
+          <button class="button button-secondary" id="wkConfirmNo" type="button">No</button>
+        </div>
+        <div class="wk-sensor" id="wkSensor" data-state="off">
+          <i class="status-light" aria-hidden="true"></i><span id="wkSensorText">Sensor not connected</span>
+          <button class="og-link" id="wkConnect" type="button">Connect</button>
+        </div>
+        <div class="wk-empty" id="wkEmpty">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M3 12h3M18 12h3M6 8v8M18 8v8M9 10v4M15 10v4M9 12h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <p>Add your first exercise and off you go.</p>
+        </div>
+        <div id="boardCards" class="wk-cards"></div>
+        <button class="og-link og-link-big" id="wkAddExercise" type="button">+ Add exercise</button>
+        <p class="og-muted og-center" id="wkMessage" role="status" aria-live="polite"></p>
+      </section>
+
+      <!-- EXERCISES -->
+      <section id="exercisesPage" class="app-page" aria-labelledby="exTitle" hidden>
+        <header class="og-head">
           <div>
-            <p class="eyebrow">ON THIS DEVICE</p>
-            <h1 class="page-title" id="historyTitle">History</h1>
+            <h1 class="og-title" id="exTitle">Exercises</h1>
+            <p class="og-sub" id="exCount"></p>
           </div>
-          <span class="history-count" id="historyCount">0 sets saved</span>
-        </div>
-        <div id="workoutHistory" class="workout-history">
-          <div class="empty-history">
-            <span class="empty-icon" aria-hidden="true">↗</span>
-            <strong>No workouts yet</strong>
-            <span>Your sets, readable names and CSV files will show up here.</span>
+        </header>
+        <div class="ex-browser" id="exBrowser"></div>
+      </section>
+
+      <!-- HISTORY -->
+      <section id="historyPage" class="app-page" aria-labelledby="historyTitle" hidden>
+        <header class="og-head">
+          <div>
+            <h1 class="og-title" id="historyTitle">History</h1>
+            <p class="og-sub history-count" id="historyCount"></p>
           </div>
-        </div>
+        </header>
+        <div id="workoutHistory"></div>
         <details class="legacy-history" id="legacyHistory" hidden>
           <summary>Older sets <span class="history-count" id="legacyCount"></span></summary>
-          <div class="history-list history-section" id="historyList"></div>
+          <div class="history-list" id="historyList"></div>
         </details>
-        <p class="storage-note" id="storageNote">Your set data and CSV exports are stored in this app on this device.</p>
+        <p class="storage-note" id="storageNote"></p>
       </section>
 
+      <!-- LAB (developer tools) -->
       <section id="labPage" class="app-page" hidden aria-labelledby="labTitle">
         <button class="button button-secondary compact" id="labBackButton" type="button">← Sensor</button>
-        <div class="section-heading page-section-heading">
-          <div>
-            <p class="eyebrow">RESEARCH <span>—</span> RAW CAPTURE</p>
-            <h1 class="page-title" id="labTitle">Lab</h1>
-          </div>
-          <span class="history-count" id="labStateLabel">UNAVAILABLE</span>
+        <div class="page-head">
+          <h1 class="page-title" id="labTitle">Lab</h1>
+          <span class="history-count" id="labStateLabel">Unavailable</span>
         </div>
-        <p class="lab-intro" id="labIntro">Records raw accelerometer and gyroscope data (200 Hz) on the sensor, then downloads it for offline analysis. Connect the sensor first; it needs the research-capture firmware.</p>
-
+        <p class="lab-intro" id="labIntro"></p>
         <form class="lab-form" id="labForm" autocomplete="off">
-          <label class="setting-field name-field" for="labExercise"><span>Exercise</span>
+          <label class="setting-field wide" for="labExercise"><span>Exercise</span>
             <input id="labExercise" type="text" maxlength="60" placeholder="e.g. Back squat"></label>
           <label class="setting-field" for="labLoad"><span>Load <small>kg</small></span>
             <input id="labLoad" type="number" min="0" step="0.5" inputmode="decimal"></label>
           <label class="setting-field" for="labRom"><span>Known ROM <small>cm</small></span>
             <input id="labRom" type="number" min="0" step="0.5" inputmode="decimal"></label>
-          <label class="setting-field name-field" for="labNotes"><span>Notes</span>
-            <textarea id="labNotes" rows="2" maxlength="300" placeholder="Sensor placement, tempo, anything useful"></textarea></label>
+          <label class="setting-field wide" for="labNotes"><span>Notes</span>
+            <textarea id="labNotes" rows="2" maxlength="300" placeholder="Sensor placement, tempo"></textarea></label>
         </form>
-
         <div class="calibration-panel" id="labProgressPanel" hidden>
           <div class="calibration-head">
             <strong id="labProgressTitle">Working…</strong>
@@ -393,7 +160,6 @@
           </div>
         </div>
         <p class="helper-text" id="labMessage" role="status" aria-live="polite"></p>
-
         <div class="lab-actions">
           <button class="button button-primary" id="labArmButton" type="button" disabled>Arm (5 s still)</button>
           <button class="button button-primary" id="labStartButton" type="button" disabled>Start</button>
@@ -403,189 +169,415 @@
           <button class="button button-secondary" id="labEraseButton" type="button" disabled>Erase sensor</button>
           <button class="button button-secondary" id="labDiscardButton" type="button" hidden>Discard</button>
         </div>
-
-        <div class="section-heading page-section-heading">
-          <div><p class="eyebrow">ON THIS DEVICE</p><h2 class="lab-subtitle">Saved raw captures</h2></div>
-          <span class="history-count" id="rawCount">0 captures</span>
+        <div class="page-head">
+          <h2 class="section-title">Saved captures</h2>
+          <span class="history-count" id="rawCount"></span>
         </div>
-        <div class="history-list history-section" id="rawList">
-          <div class="empty-history"><strong>No raw captures yet</strong><span>Saved captures appear here with a CSV download. Put exported files in data/recordings/raw/.</span></div>
-        </div>
+        <div class="history-list" id="rawList"></div>
       </section>
 
+      <!-- SENSOR -->
       <section id="sensorPage" class="app-page" hidden aria-labelledby="sensorTitle">
-        <div class="section-heading page-section-heading">
-          <div>
-            <p class="eyebrow">DEVICE <span>—</span> SETUP</p>
-            <h1 class="page-title" id="sensorTitle">Sensor</h1>
-          </div>
-        </div>
+        <header class="og-head"><div><h1 class="og-title" id="sensorTitle">Sensor</h1><p class="og-sub">Connection, settings, about</p></div></header>
 
-        <section class="sensor-connection" aria-labelledby="connectionTitle">
+        <section class="panel sensor-connection" aria-labelledby="sensorName">
           <div class="connection-copy">
-            <p class="eyebrow">LIFTIQ SENSOR</p>
-            <h2 id="connectionTitle"><span id="sensorName">Not connected</span></h2>
-            <p>Keep Bluetooth on and close other apps using the nearby LiftIQ sensor.</p>
+            <h2 class="section-title" id="sensorName">Not connected</h2>
+            <p class="muted" id="connectionHint">Turn Bluetooth on. If the sensor does not show up, shake it to wake it.</p>
           </div>
-          <div class="sensor-actions">
-            <button class="button button-primary" id="connectButton" type="button">
-              <span class="connection-dot" aria-hidden="true"></span>
-              <span id="connectLabel">Connect sensor</span>
-            </button>
-            <button class="button button-secondary" id="calibrateButton" type="button" disabled>Calibrate sensor</button>
-          </div>
-        </section>
-
-        <section class="device-overview" aria-labelledby="deviceStatusTitle">
-          <div class="section-heading compact-heading">
-            <div>
-              <p class="eyebrow">AT A GLANCE</p>
-              <h2 id="deviceStatusTitle">Device status</h2>
-            </div>
-          </div>
-          <dl class="device-status-list">
-            <div class="device-status-row">
-              <dt>Bluetooth</dt>
-              <dd id="bluetoothState">Disconnected</dd>
-            </div>
-            <div class="device-status-row">
-              <dt>Sensor stream</dt>
-              <dd id="streamState">Waiting for connection</dd>
-            </div>
-            <div class="device-status-row">
-              <dt>Calibration</dt>
-              <dd id="calibrationState">Not calibrated</dd>
-            </div>
-            <div class="device-status-row">
-              <dt>Firmware / protocol</dt>
-              <dd id="firmwareInfo">Not connected</dd>
-            </div>
+          <button class="button button-primary" id="connectButton" type="button">
+            <span class="connection-dot" aria-hidden="true"></span>
+            <span id="connectLabel">Connect sensor</span>
+          </button>
+          <dl class="device-status-list" id="deviceStatus" hidden>
+            <div class="device-status-row"><dt>Data</dt><dd id="streamState"></dd></div>
+            <div class="device-status-row"><dt>Battery</dt><dd><span class="battery-icon" aria-hidden="true"><span id="batteryLevelFill"></span></span> <b id="batteryValue">—</b> <small class="muted" id="batteryVoltage"></small></dd></div>
+            <div class="device-status-row"><dt>Firmware</dt><dd id="firmwareInfo">—</dd></div>
           </dl>
-          <div class="battery-panel">
-            <div class="battery-icon" aria-hidden="true"><span id="batteryLevelFill"></span></div>
-            <div class="battery-info">
-              <span class="eyebrow">BATTERY ESTIMATE</span>
-              <strong id="batteryValue">—%</strong>
-              <small id="batteryVoltage">Waiting for first sensor packet</small>
-            </div>
-            <p class="sensor-footnote">Estimated linearly from 3.3–4.2 V using the D3/GPIO5 divider; not a fuel-gauge measurement.</p>
-          </div>
         </section>
 
-        <section class="settings-section" aria-labelledby="settingsTitle">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">PERSONALISE DETECTION</p>
-              <h2 id="settingsTitle">Sensor settings</h2>
-            </div>
-            <p class="settings-intro">Settings stay on this device and sync when connected.</p>
-          </div>
+        <section class="panel" aria-labelledby="settingsTitle">
+          <h2 class="section-title" id="settingsTitle">Settings</h2>
           <form id="sensorSettingsForm" class="settings-form">
-            <label class="setting-field name-field" for="customSensorName">
-              <span>Custom display name</span>
-              <input id="customSensorName" type="text" maxlength="32" placeholder="e.g. Leg press sensor" autocomplete="off">
-            </label>
-            <label class="setting-field" for="startThreshold">
-              <span>Movement start <small>m/s²</small></span>
-              <input id="startThreshold" type="number" min="0.1" max="5" step="0.1" required>
-            </label>
-            <label class="setting-field" for="reversalThreshold">
-              <span>Phase reversal <small>m/s²</small></span>
-              <input id="reversalThreshold" type="number" min="0.1" max="3" step="0.05" required>
-            </label>
-            <label class="setting-field" for="restThreshold">
-              <span>Return to rest <small>m/s²</small></span>
-              <input id="restThreshold" type="number" min="0.1" max="3" step="0.05" required>
-            </label>
-            <button class="button button-primary" id="saveSensorSettings" type="submit">Save settings</button>
+            <label class="setting-field wide" for="customSensorName"><span>Sensor name</span>
+              <input id="customSensorName" type="text" maxlength="32" placeholder="e.g. Leg press sensor" autocomplete="off"></label>
+            <fieldset class="threshold-fields" id="thresholdFields" hidden>
+              <legend>Firmware rep detector <small>m/s², developer tools</small></legend>
+              <label class="setting-field" for="startThreshold"><span>Movement start</span>
+                <input id="startThreshold" type="number" min="0.1" max="5" step="0.1" required></label>
+              <label class="setting-field" for="reversalThreshold"><span>Phase reversal</span>
+                <input id="reversalThreshold" type="number" min="0.1" max="3" step="0.05" required></label>
+              <label class="setting-field" for="restThreshold"><span>Return to rest</span>
+                <input id="restThreshold" type="number" min="0.1" max="3" step="0.05" required></label>
+            </fieldset>
+            <button class="button button-secondary" id="saveSensorSettings" type="submit">Save</button>
           </form>
-          <p class="settings-message" id="settingsMessage" role="status" aria-live="polite">Settings are stored on this device and sent when connected.</p>
-        </section>
-
-        <section class="settings-section" aria-labelledby="trainSettingsTitle">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">WORKOUT</p>
-              <h2 id="trainSettingsTitle">Training settings</h2>
-            </div>
-            <p class="settings-intro">Units are kg. Stored on this device.</p>
-          </div>
+          <p class="settings-message" id="settingsMessage" role="status" aria-live="polite"></p>
           <form id="trainSettingsForm" class="settings-form">
-            <label class="setting-field" for="restSetting"><span>Rest time <small>seconds</small></span>
+            <label class="setting-field" for="restSetting"><span>Rest time <small>s</small></span>
               <input id="restSetting" type="number" min="0" max="1800" step="5" inputmode="numeric" required></label>
             <label class="setting-field" for="stepSetting"><span>Weight step <small>kg</small></span>
               <input id="stepSetting" type="number" min="0.5" max="100" step="0.5" inputmode="decimal" required></label>
-            <button class="button button-primary" type="submit">Save</button>
+            <button class="button button-secondary" type="submit">Save</button>
           </form>
           <p class="settings-message" id="trainSettingsMessage" role="status" aria-live="polite"></p>
           <label class="switch-row" for="exerciseMediaToggle">
             <input type="checkbox" id="exerciseMediaToggle" role="switch">
-            <span><b>Online exercise previews</b><small>Shows exercise pictures and movement animations loaded from the internet (open dataset, not stored by LiftIQ). Off = no request is made.</small></span>
+            <span><b>Exercise pictures</b><small>For the original 1,324 exercises, loaded from the open exercise dataset online. Off: nothing is downloaded.</small></span>
           </label>
         </section>
 
-        <section class="settings-section" aria-labelledby="aboutTitle">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">ABOUT</p>
-              <h2 id="aboutTitle">Credits</h2>
-            </div>
+        <section class="panel appearance" aria-labelledby="appearanceTitle">
+          <h2 class="section-title" id="appearanceTitle">Appearance</h2>
+          <div class="seg" id="themeSeg" role="group" aria-label="Theme">
+            <button type="button" data-theme-choice="system">System</button>
+            <button type="button" data-theme-choice="dark">Dark</button>
+            <button type="button" data-theme-choice="light">Light</button>
           </div>
+          <div class="swatches" id="accentSwatches" role="group" aria-label="Accent colour"></div>
+        </section>
+        <section class="panel" aria-labelledby="aboutTitle">
+          <h2 class="section-title" id="aboutTitle">About <small id="appVersion"></small></h2>
           <details class="more-box">
-            <summary>Exercise data and previews</summary>
+            <summary>Exercise data, pictures and design</summary>
             <ul class="credits-list" id="datasetCredits">
-              <li><b>Exercise data</b> (names, muscles, equipment, English instructions): open dataset <a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener noreferrer">hasaneyldrm/exercises-dataset</a>, MIT licence, &copy; Hasan Emir Yildirim. <a href="./assets/exercise-db/LICENSE-exercises-dataset.txt" target="_blank" rel="noopener noreferrer">Licence text</a>. <span id="datasetMeta"></span></li>
-              <li><b>Exercise pictures and animations</b>: &copy; Gym visual &mdash; <a href="https://gymvisual.com/" target="_blank" rel="noopener noreferrer">https://gymvisual.com/</a>. Loaded at runtime from the open dataset repository, not stored by LiftIQ. Switch them off under Training settings.</li>
+              <li><b>Exercises</b> (names, muscles, equipment, descriptions, steps): the exercise catalogue of <a href="https://github.com/DuarteSantos8/openGym" target="_blank" rel="noopener noreferrer">openGym</a>, AGPL-3.0. <span id="datasetMeta"></span></li>
+              <li><b>The original 1,324 exercises</b> keep text from ExerciseDB v1 (AscendAPI) via <a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener noreferrer">hasaneyldrm/exercises-dataset</a>, MIT licence. <a href="./assets/exercise-db/LICENSE-exercises-dataset.txt" target="_blank" rel="noopener noreferrer">Licence text</a>.</li>
+              <li><b>Exercise pictures and animations</b>: &copy; Gym visual &mdash; <a href="https://gymvisual.com/" target="_blank" rel="noopener noreferrer">https://gymvisual.com/</a>. Loaded at runtime from the open dataset repository, not stored by LiftIQ. openGym's own media is not used.</li>
+              <li><b>Design</b>: layout and look after openGym (AGPL-3.0), rebuilt for LiftIQ.</li>
             </ul>
           </details>
           <details class="more-box">
             <summary>Machine photos (Wikimedia Commons)</summary>
             <ul class="credits-list" id="creditsList"><li class="muted">Loading…</li></ul>
-            <p class="muted">Photos were resized and converted to JPEG. You can add your own photo of any machine; it replaces the example photo and stays on this device.</p>
+            <p class="muted">Resized and converted to JPEG. Your own photo of a machine replaces the example and stays on this device.</p>
           </details>
-        </section>
-
-        <section class="settings-section dev-tools-section" aria-labelledby="devToolsTitle">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">ADVANCED</p>
-              <h2 id="devToolsTitle">Developer tools</h2>
-            </div>
-          </div>
           <label class="switch-row" for="devToolsToggle">
             <input type="checkbox" id="devToolsToggle" role="switch">
-            <span><b>Show developer tools</b><small>Lab raw capture and the debug panel. Not needed for training.</small></span>
+            <span><b>Developer tools</b><small>Lab raw capture, live signal, firmware calibration and the debug panel.</small></span>
           </label>
-          <div id="devTools" hidden>
-            <button class="button button-secondary full-width" id="openLabButton" type="button">Open Lab (raw capture)</button>
-        <details class="debug-panel" id="debugPanel">
-          <summary>Debug</summary>
-          <dl class="device-status-list debug-list">
-            <div class="device-status-row"><dt>Session state</dt><dd id="debugState">—</dd></div>
-            <div class="device-status-row"><dt>Firmware calibration status</dt><dd id="debugCalibration">—</dd></div>
-            <div class="device-status-row"><dt>Packet rate</dt><dd id="debugRate">—</dd></div>
-            <div class="device-status-row"><dt>Packets total / dropped / invalid</dt><dd id="debugCounts">—</dd></div>
-            <div class="device-status-row"><dt>Battery raw (mV at cell estimate)</dt><dd id="debugBattery">—</dd></div>
-            <div class="device-status-row"><dt>Last packet age</dt><dd id="debugAge">—</dd></div>
-          </dl>
-          <p class="debug-label">Last raw packet (hex, little-endian, 18 bytes)</p>
-          <code class="debug-hex" id="debugHex">—</code>
-        </details>
+          <div class="dev-tools" id="devTools" hidden>
+            <div class="dev-tools-actions">
+              <button class="button button-secondary" id="openLabButton" type="button">Open Lab</button>
+              <button class="button button-secondary" id="calibrateButton" type="button" disabled>Calibrate firmware</button>
+            </div>
+            <!-- firmware calibration panel: only for Developer tools > Calibrate -->
+            <div class="calibration-panel" id="calibrationPanel" tabindex="-1" hidden>
+              <div class="calibration-head">
+                <strong id="calibrationTitle">Calibrating, keep the sensor still</strong>
+                <span class="calibration-time" id="calibrationTime">0 s</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-labelledby="calibrationTitle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="calibrationProgress">
+                <span id="calibrationFill"></span>
+              </div>
+              <p class="calibration-note" id="calibrationNote"></p>
+              <div class="calibration-actions" id="calibrationActions" hidden>
+                <button class="button button-primary" id="continueSetButton" type="button" hidden>Continue set</button>
+                <button class="button button-secondary" id="retryCalibrationButton" type="button">Retry</button>
+              </div>
+              <div class="calibration-actions" id="calibrationCancelRow" hidden>
+                <button class="button button-secondary" id="calibrationCancelButton" type="button">Cancel</button>
+              </div>
+            </div>
+            <section class="signal-section" id="signalSection" aria-labelledby="signalTitle" hidden>
+              <h2 id="signalTitle">Live signal <small>m/s²</small></h2>
+              <div class="signal-reading">
+                <div class="signal-stat"><span class="eyebrow">Total</span><strong id="totalAccel">—</strong></div>
+                <div class="signal-stat"><span class="eyebrow">Dynamic</span><strong id="dynamicAccel">—</strong></div>
+                <div class="axis-values" aria-label="Acceleration by axis">
+                  <span><i class="axis-dot axis-x"></i>X <b id="axisX">—</b></span>
+                  <span><i class="axis-dot axis-y"></i>Y <b id="axisY">—</b></span>
+                  <span><i class="axis-dot axis-z"></i>Z <b id="axisZ">—</b></span>
+                </div>
+              </div>
+              <canvas id="telemetryChart" aria-label="Recent dynamic acceleration chart" role="img"></canvas>
+            </section>
+            <details class="debug-panel" id="debugPanel">
+              <summary>Debug</summary>
+              <dl class="device-status-list">
+                <div class="device-status-row"><dt>Session state</dt><dd id="debugState">—</dd></div>
+                <div class="device-status-row"><dt>Firmware calibration</dt><dd id="debugCalibration">—</dd></div>
+                <div class="device-status-row"><dt>Packet rate</dt><dd id="debugRate">—</dd></div>
+                <div class="device-status-row"><dt>Packets total / dropped / invalid</dt><dd id="debugCounts">—</dd></div>
+                <div class="device-status-row"><dt>Battery (cell / pin)</dt><dd id="debugBattery">—</dd></div>
+                <div class="device-status-row"><dt>Last packet age</dt><dd id="debugAge">—</dd></div>
+              </dl>
+              <p class="debug-label">Last packet (hex, 18 bytes)</p>
+              <code class="debug-hex" id="debugHex">—</code>
+            </details>
           </div>
         </section>
       </section>
     </main>
 
-    <nav class="section-nav" aria-label="App sections">
-      <button class="tab-button is-selected" id="workoutTab" type="button" aria-current="page">Train</button>
-      <button class="tab-button" id="historyTab" type="button">History</button>
-      <button class="tab-button" id="sensorTab" type="button">Sensor</button>
-    </nav>
+    <!-- REST DOCK (above the tab bar while resting) -->
+    <aside class="rest-dock" id="restDock" aria-label="Rest timer" hidden>
+      <div class="rest-dock-row">
+        <div class="rest-dock-time" role="timer"><b id="restCountdown">1:30</b><small id="restLast"></small></div>
+        <button class="og-chip-btn" id="restMinus" type="button">−15</button>
+        <button class="og-chip-btn" id="restPlus" type="button">+15</button>
+        <button class="og-chip-btn og-chip-accent" id="restDone" type="button">Done</button>
+      </div>
+      <div class="rest-dock-track" aria-hidden="true"><span id="restFill"></span></div>
+      <p class="sr-only" id="restStatus" role="status" aria-live="polite"></p>
+    </aside>
 
-    <footer>
-      <span>LiftIQ training log</span>
-      <span>BLE · Saved privately on this device · <span id="appVersion"></span></span>
-    </footer>
+    <!-- LIVE SET (full screen) -->
+    <section class="live" id="liveSet" aria-label="Current set" hidden>
+      <div class="live-top">
+        <div><b id="liveExercise">Exercise</b><span id="liveMeta">Set 1</span></div>
+        <span class="live-state" id="stateLabel">Recording</span>
+      </div>
+      <div class="live-arming" id="liveArming" hidden>
+        <svg class="still-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-bg" cx="22" cy="22" r="18"/><circle class="ring-fg" id="stillRing" cx="22" cy="22" r="18" pathLength="100"/></svg>
+        <b id="stillTitle">Keep the machine still</b>
+        <p class="og-muted" id="stillText" role="status" aria-live="polite"></p>
+        <p class="og-muted" id="readyHint" hidden>The set starts by itself as soon as the machine is still. Get in position.</p>
+        <p class="conn-lost" id="armingOffline" hidden>The sensor is not connected.</p>
+      </div>
+      <div class="live-count" id="liveCounting">
+        <div class="live-count-row">
+          <div class="rep-value" id="repCount" aria-live="polite" aria-atomic="true" aria-label="Estimated reps so far">0</div>
+          <div class="live-count-side"><b>reps</b><span>estimate</span><strong class="elapsed" id="elapsedTime">00:00</strong></div>
+        </div>
+        <span class="readout-note" id="repNote"></span>
+        <section class="live-graph" aria-label="Live velocity">
+          <div class="live-graph-head">
+            <span>Velocity <small id="liveUnit">m/s</small></span>
+            <span class="live-graph-last"><small>Last rep</small> <b id="liveLastPeak">–</b> <small id="liveLoss"></small></span>
+          </div>
+          <canvas id="liveChart" class="live-chart" aria-hidden="true"></canvas>
+          <ol class="live-peaks" id="livePeaks" aria-label="Peak velocity of each rep"></ol>
+        </section>
+        <p class="conn-lost" id="setConnLost" role="alert" hidden>Sensor disconnected. What was recorded is kept; press Stop set to review it.</p>
+        <p class="helper-text" id="sessionMessage" role="status" aria-live="polite"></p>
+      </div>
+      <div class="live-actions">
+        <div class="inline-confirm og-confirm" id="liveConfirm" role="group" hidden>
+          <span id="liveConfirmText">Cancel this set? The recording is discarded.</span>
+          <button class="button button-stop" id="liveConfirmYes" type="button">Yes</button>
+          <button class="button button-secondary" id="liveConfirmNo" type="button">No</button>
+        </div>
+        <button class="og-btn og-btn-stop og-btn-huge" id="stopButton" type="button" disabled>Stop set</button>
+        <button class="og-btn og-btn-ghost" id="cancelSetButton" type="button">Cancel</button>
+      </div>
+    </section>
+
+    <!-- REVIEW (sheet) -->
+    <div class="sheet-backdrop" id="reviewBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="reviewSheet" aria-labelledby="reviewTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="reviewTitle" tabindex="-1">Check your reps</h2>
+      <p class="og-muted" id="reviewSub"></p>
+      <p class="support-warning" id="supportWarning" role="note" hidden></p>
+      <div class="review-top">
+        <div class="review-count"><b id="reviewCount" aria-live="polite">0</b><span id="reviewCountNote">reps</span></div>
+        <div class="stepper rep-stepper" role="group" aria-label="Your rep count">
+          <button class="button button-secondary stepper-button" id="repMinus" type="button" aria-label="One rep fewer">−</button>
+          <button class="button button-secondary stepper-button" id="repPlus" type="button" aria-label="One rep more">+</button>
+        </div>
+      </div>
+      <label class="switch-row" id="includeSetupRow" for="includeSetupToggle">
+        <input type="checkbox" id="includeSetupToggle" role="switch">
+        <span><b id="includeSetupLabel">Count the first pull</b><small id="includeSetupNote"></small></span>
+      </label>
+      <div class="weight-block">
+        <span class="eyebrow" id="reviewWeightLabel">Weight</span>
+        <div class="stepper" role="group" aria-labelledby="reviewWeightLabel">
+          <button class="button button-secondary stepper-button" id="reviewWeightMinus" type="button" aria-label="Decrease weight">−</button>
+          <label class="stepper-value" for="reviewWeightInput"><input id="reviewWeightInput" type="number" inputmode="decimal" min="0" max="999" step="0.5" placeholder="–"><span>kg</span></label>
+          <button class="button button-secondary stepper-button" id="reviewWeightPlus" type="button" aria-label="Increase weight">+</button>
+        </div>
+      </div>
+      <p class="helper-text" id="reviewMessage" role="status" aria-live="polite"></p>
+      <div class="review-actions">
+        <button class="og-btn og-btn-primary" id="confirmRepsButton" type="button">Save 0 reps</button>
+      </div>
+      <details class="more-box">
+        <summary>Speed and chart</summary>
+        <label class="mount-row" for="reviewMountSelect">
+          <span><b>Counted as</b><small id="reviewMountNote"></small></span>
+          <select id="reviewMountSelect" aria-describedby="reviewMountNote">
+            <option value="auto">Auto</option>
+            <option value="stack">Cable stack</option>
+            <option value="rotary">Rotating arm</option>
+          </select>
+        </label>
+        <div id="reviewChart" class="chart-box"></div>
+        <p class="chart-caption" id="reviewChartCaption"></p>
+        <dl class="metric-grid" id="reviewMetrics"></dl>
+        <ol class="rep-bars" id="reviewBars" aria-label="Per-rep results"></ol>
+      </details>
+      <div class="inline-confirm og-confirm" id="reviewConfirm" role="group" hidden>
+        <span>Discard this set? Its data is deleted.</span>
+        <button class="button button-stop" id="reviewConfirmYes" type="button">Discard</button>
+        <button class="button button-secondary" id="reviewConfirmNo" type="button">Keep</button>
+      </div>
+      <button class="og-btn og-btn-ghost og-danger" id="discardSetButton" type="button">Discard set</button>
+    </section>
+
+    <!-- STATION: start sheet (hands-free recording of a whole machine visit) -->
+    <div class="sheet-backdrop" id="stationSetupBackdrop" hidden></div>
+    <section class="sheet" id="stationSetup" aria-labelledby="stationSetupTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="stationSetupTitle" tabindex="-1">Record this machine</h2>
+        <button class="og-round" id="stationSetupClose" type="button" aria-label="Close">×</button></div>
+      <p class="og-muted" id="stationSetupExercise"></p>
+      <div class="st-field">
+        <span class="og-eyebrow">Who trains here</span>
+        <div class="seg seg-4" id="stationPeople" role="group" aria-label="Number of people taking turns">
+          <button type="button" data-people="1">Just me</button><button type="button" data-people="2">2</button><button type="button" data-people="3">3</button><button type="button" data-people="4">4</button>
+        </div>
+      </div>
+      <div class="st-field" id="stationTurnField" hidden>
+        <span class="og-eyebrow">Your turn</span>
+        <div class="seg seg-4" id="stationTurn" role="group" aria-label="Your place in the turns"></div>
+      </div>
+      <ol class="st-steps">
+        <li>Put the sensor on the machine.</li>
+        <li>Tap <b>Start</b>, then put the phone away. Sets, reps and rest are found by themselves.</li>
+        <li>When you leave the machine, open the app and tap <b>Finish</b>.</li>
+      </ol>
+      <p class="og-note" id="stationSetupNote"></p>
+      <button class="og-btn og-btn-primary" id="stationStart" type="button">Start</button>
+    </section>
+
+    <!-- STATION: live screen -->
+    <section class="live station" id="stationLive" aria-label="Recording this machine" hidden>
+      <div class="live-top">
+        <div><b id="stExercise">Exercise</b><span id="stMeta">Just me · 0:00</span></div>
+        <button class="og-round" id="stMinimize" type="button" aria-label="Back to the workout (keeps recording)">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <p class="st-link" id="stLink" role="status"></p>
+      <div class="st-main">
+        <div class="st-lifting" id="stLifting" hidden>
+          <span class="st-who" id="stWho">Set 1 · You</span>
+          <div class="live-count-row">
+            <div class="rep-value" id="stCount" aria-live="polite" aria-atomic="true">0</div>
+            <div class="live-count-side"><b>reps</b><span>estimate</span></div>
+          </div>
+          <section class="live-graph" aria-label="Live velocity">
+            <div class="live-graph-head"><span>Velocity <small id="stUnit">m/s</small></span>
+              <span class="live-graph-last"><small>Last rep</small> <b id="stLastPeak">–</b> <small id="stLoss"></small></span></div>
+            <canvas id="stChart" class="live-chart" aria-hidden="true"></canvas>
+            <ol class="live-peaks" id="stPeaks" aria-label="Peak velocity of each rep"></ol>
+          </section>
+        </div>
+        <div class="st-resting" id="stResting">
+          <span class="st-who" id="stNext">Waiting for the first set</span>
+          <div class="st-rest" role="timer"><b id="stRest">–</b><small id="stRestLabel">Lift when you are ready: the set starts by itself.</small></div>
+        </div>
+      </div>
+      <div class="st-people" id="stPeople"></div>
+      <ol class="st-sets" id="stSets" aria-label="Sets so far (tap a name to change who did it)"></ol>
+      <div class="live-actions">
+        <div class="inline-confirm og-confirm" id="stConfirm" role="group" hidden>
+          <span>Stop without saving? The sensor keeps its recording until the next Start.</span>
+          <button class="button button-stop" id="stConfirmYes" type="button">Stop</button>
+          <button class="button button-secondary" id="stConfirmNo" type="button">Keep</button>
+        </div>
+        <button class="og-btn og-btn-primary og-btn-huge" id="stFinish" type="button">Finish machine</button>
+        <button class="og-btn og-btn-ghost" id="stDiscard" type="button">Stop without saving</button>
+      </div>
+    </section>
+
+    <!-- STATION: download and review -->
+    <div class="sheet-backdrop" id="stationReviewBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="stationReview" aria-labelledby="stationReviewTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="stationReviewTitle" tabindex="-1">Your sets</h2>
+      <p class="og-muted" id="srSub"></p>
+      <div class="st-progress" id="srProgress" hidden>
+        <b id="srProgressText">Getting the recording from the sensor…</b>
+        <div class="progress-track"><span id="srProgressFill"></span></div>
+      </div>
+      <p class="support-warning" id="srError" role="alert" hidden></p>
+      <div id="srBody" hidden>
+        <div class="st-weights" id="srWeights"></div>
+        <ol class="sr-rows" id="srRows"></ol>
+        <details class="more-box" id="srIgnoredBox" hidden>
+          <summary>Not counted as sets <span id="srIgnoredCount"></span></summary>
+          <ul class="sr-ignored" id="srIgnored"></ul>
+        </details>
+        <button class="og-btn og-btn-primary" id="srSave" type="button">Save my sets</button>
+        <button class="og-btn og-btn-ghost" id="srCsv" type="button">Download everyone's sets (CSV)</button>
+      </div>
+      <div class="sheet-action"><button class="og-btn og-btn-ghost og-danger" id="srDiscard" type="button">Discard</button></div>
+    </section>
+
+    <!-- SPLITS: edit the days of a split (sheet) -->
+    <div class="sheet-backdrop" id="splitEditBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="splitEditSheet" aria-labelledby="splitEditTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="splitEditTitle">Edit split</h2>
+        <button class="og-round" id="splitEditClose" type="button" aria-label="Close">×</button></div>
+      <div class="seg split-days" id="splitEditDays" role="group" aria-label="Day"></div>
+      <p class="og-muted" id="splitEditLayout"></p>
+      <ol class="split-slots" id="splitEditSlots" aria-label="Exercises of this day"></ol>
+      <button class="og-btn og-btn-tinted" id="splitEditAdd" type="button">+ Add exercise</button>
+      <div class="sheet-action"><button class="og-link" id="splitEditReset" type="button" hidden>Back to the default exercises</button></div>
+      <button class="og-link" id="splitEditChange" type="button">Change split</button>
+    </section>
+
+    <!-- SPLITS: choose a split (sheet) -->
+    <div class="sheet-backdrop" id="splitBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="splitSheet" aria-labelledby="splitSheetTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="splitSheetTitle">Workout split</h2>
+        <button class="og-round" id="splitClose" type="button" aria-label="Close">×</button></div>
+      <p class="og-muted">A weekly plan: Home suggests the day and starts it with its exercises. You can change any exercise later.</p>
+      <ul class="split-list" id="splitList"></ul>
+    </section>
+
+    <!-- ADD EXERCISE (sheet) -->
+    <div class="sheet-backdrop" id="pickerBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="pickerSheet" aria-labelledby="pickerTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="pickerTitle">Add exercise</h2>
+        <button class="og-round" id="pickerClose" type="button" aria-label="Close">×</button></div>
+      <div class="ex-browser" id="pickerBrowser"></div>
+    </section>
+
+    <!-- EXERCISE DETAILS (sheet) -->
+    <div class="sheet-backdrop" id="exerciseBackdrop" hidden></div>
+    <section class="sheet sheet-tall" id="exerciseSheet" aria-labelledby="exSheetTitle" role="dialog" aria-modal="true" hidden>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 class="sheet-title" id="exSheetTitle">Exercise</h2>
+        <button class="og-round" id="exSheetClose" type="button" aria-label="Close">×</button></div>
+      <div id="exSheetBody"></div>
+      <button class="og-btn og-btn-primary" id="exSheetAdd" type="button">Add to workout</button>
+      <details class="more-box" id="exSheetMore">
+        <summary>Photo of your machine</summary>
+        <div class="photo-tools">
+          <button class="icon-button" id="takePhotoButton" type="button">Take photo</button>
+          <button class="icon-button" id="pickPhotoButton" type="button">Gallery</button>
+          <button class="icon-button delete-button" id="removePhotoButton" type="button" hidden>Remove photo</button>
+          <input type="file" id="photoCamera" accept="image/*" capture="environment" hidden>
+          <input type="file" id="photoGallery" accept="image/*" hidden>
+        </div>
+        <p class="muted" id="photoMessage" role="status" aria-live="polite">Your own photo is shown instead of the picture and stays on this device.</p>
+        <button class="og-btn og-btn-ghost og-danger" id="exSheetRemove" type="button" hidden>Remove from my machines</button>
+      </details>
+    </section>
+
+    <nav class="tabbar" aria-label="App sections">
+      <button class="tab" id="homeTab" type="button" aria-current="page">
+        <svg class="icn" data-icon="house" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 10.7 12 3.8l8.5 6.9M5.9 9.4V19a1.4 1.4 0 0 0 1.4 1.4h9.4A1.4 1.4 0 0 0 18.1 19V9.4" /></svg>
+        <span>Home</span></button>
+      <button class="tab" id="historyTab" type="button">
+        <svg class="icn" data-icon="calendar" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2" /><path d="M8.2 3.4v3.4M15.8 3.4v3.4M3.4 10.2h17.2" /></svg>
+        <span>History</span></button>
+      <button class="tab tab-start" id="workoutTab" type="button">
+        <span class="tab-start-disc"><svg class="icn" data-icon="play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.4 5.6 18 12l-9.6 6.4Z" /></svg></span>
+        <span>Start</span></button>
+      <button class="tab" id="exercisesTab" type="button">
+        <svg class="icn" data-icon="dumbbell" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5.9" y="7.9" width="3.2" height="8.2" rx="1.3" /><rect x="14.9" y="7.9" width="3.2" height="8.2" rx="1.3" /><path d="M9.1 12h5.8M3.6 9.9v4.2M20.4 9.9v4.2" /></svg>
+        <span>Exercises</span></button>
+      <button class="tab" id="sensorTab" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M10 10a3 3 0 0 0 0 4M14 10a3 3 0 0 1 0 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>Sensor</span></button>
+    </nav>
 
     <script type="module" src="./app.js"></script>
   </body>

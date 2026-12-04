@@ -41,7 +41,8 @@ export class SignalChart {
     const graphWidth = width - padding.left - padding.right;
     const graphHeight = height - padding.top - padding.bottom;
     context.clearRect(0, 0, width, height);
-    context.strokeStyle = "rgba(151, 164, 151, .12)";
+    const css = getComputedStyle(canvas);
+    context.strokeStyle = css.getPropertyValue("--line").trim() || "rgba(84, 84, 88, .6)";
     context.lineWidth = 1;
     for (let line = 0; line < 4; line++) {
       const y = padding.top + graphHeight * line / 3;
@@ -53,7 +54,7 @@ export class SignalChart {
     if (this.values.length < 2) return;
     const maxMagnitude = Math.max(.5, ...this.values.map((value) => Math.abs(value)));
     context.beginPath();
-    context.strokeStyle = "#c5f36b";
+    context.strokeStyle = css.getPropertyValue("--accent").trim() || "#30d158";
     context.lineWidth = 1.8;
     context.lineJoin = "round";
     context.lineCap = "round";
