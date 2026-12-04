@@ -136,13 +136,15 @@ const haystack = (e) => [e.name, ...(e.aliases || []), e.machine, ...(e.muscles 
  * plus the user's own machines) or "all". category: the catalogue type (strength, calisthenics, ...).
  * lastBy: { [exerciseId]: { startedAt } } puts recently used entries first (newest first).
  */
-export function filterExercises(library, { chip = "stack", bodyPart = "", target = "", equipment = "", category = "", query = "", lastBy = {} } = {}) {
+/** targets: a list of catalogue targets (a muscle group of a split slot); an exercise matches on its target. */
+export function filterExercises(library, { chip = "stack", bodyPart = "", target = "", targets = [], equipment = "", category = "", query = "", lastBy = {} } = {}) {
   const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const out = library.filter((e) => {
     if (chip === "stack" && !(e.support === SUPPORT.SUPPORTED || e.kind === "custom")) return false;
     if (chip === "sensor" && !(e.support === SUPPORT.SUPPORTED || e.support === SUPPORT.EXPERIMENTAL || e.kind === "custom")) return false;
     if (bodyPart && e.ds?.bodyPart !== bodyPart) return false;
     if (target && e.ds?.target !== target) return false;
+    if (targets.length && !targets.includes(e.ds?.target)) return false;
     if (equipment && e.ds?.equipment !== equipment) return false;
     if (category && e.ds?.category !== category) return false;
     if (words.length) { const h = haystack(e); if (!words.every((w) => h.includes(w))) return false; }

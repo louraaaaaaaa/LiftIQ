@@ -10,6 +10,7 @@ import { labelsFor } from "./method-labels.js";
 import { SUPPORT, SUPPORT_WARNING } from "./exercise-db.js";
 import { formatWeight, hasWeight, repsText } from "./set-format.js";
 import { sensorBadge, thumbHtml } from "./exercise-list.js";
+import { WEEKDAY_NAMES, dayLayout } from "./splits.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -123,7 +124,7 @@ export class BoardView {
     const blocks = w?.blocks || [];
     $("wkEmpty").hidden = blocks.length > 0;
     const { done, total } = workoutProgress(w, sets);
-    $("wkTitle").textContent = "Workout";
+    $("wkTitle").textContent = w?.split ? `${w.split.name} day` : "Workout";
     this.progress = { done, total };
     $("wkProgressFill").style.width = total ? `${Math.round((100 * done) / total)}%` : "0%";
     this.renderClock(w);
@@ -367,16 +368,43 @@ export class BoardView {
   }
 }
 
-/** Home: today card (start / continue), sensor card, last workouts. */
-export function renderHome({ snap, ctx, recent }) {
+/**
+ * Home: today card (start / continue; with a split: today's day, its exercises and the other days), sensor card, last
+ * workouts. plan: { split (resolveSplit), suggestion (suggestDay) } or null.
+ */
+export function renderHome({ snap, ctx, recent, plan = null }) {
   const w = snap?.workout;
   const { done, total } = workoutProgress(w, snap?.boardSets || {});
   $("homeDate").textContent = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  $("todayTitle").textContent = w ? "Workout in progress" : "Ready to train?";
-  $("todayText").textContent = w
-    ? `${w.blocks.length} ${w.blocks.length === 1 ? "exercise" : "exercises"} · ${done}/${total} sets done.`
-    : "Add your machines, then record each set with the sensor. The phone counts the reps as you go.";
-  $("homeStartButton").textContent = w ? "Continue workout" : "Start workout";
+  const split = plan?.split;
+  const sug = plan?.suggestion;
+  const day = split && !w ? split.days.find((d) => d.key === (sug?.dayKey ?? sug?.next?.dayKey)) : null;
+  $("todayEyebrow").textContent = split ? `Today · ${split.short}` : "Today";
+  $("homeSplitLink").textContent = split ? "Edit split" : "Choose a split";
+  $("homeSplitLink").dataset.split = split ? split.id : "";
+  if (w) {
+    $("todayTitle").textContent = w.split ? `${w.split.name} day in progress` : "Workout in progress";
+    $("todayText").textContent = `${w.blocks.length} ${w.blocks.length === 1 ? "exercise" : "exercises"} · ${done}/${total} sets done.`;
+    $("homeStartButton").textContent = "Continue workout";
+  } else if (day) {
+    const rest = !sug.dayKey;
+    $("todayTitle").textContent = rest ? "Rest day" : `${day.name} day`;
+    $("todayText").textContent = rest
+      ? `Next: ${day.name} on ${WEEKDAY_NAMES[sug.next.weekday]}. You can still train today.`
+      : `${day.slots.length} exercises · ${dayLayout(day)}`;
+    $("homeStartButton").textContent = `Start ${day.name} day`;
+  } else {
+    $("todayTitle").textContent = "Ready to train?";
+    $("todayText").textContent = "Pick a split for a ready-made plan, or add your machines yourself. The sensor counts the reps as you go.";
+    $("homeStartButton").textContent = "Start workout";
+  }
+  $("homeStartButton").dataset.day = day ? day.key : "";
+  $("todaySlots").hidden = !day;
+  $("todaySlots").innerHTML = day ? day.slots.map((x) => `<li><span>${esc(titleCase(x.name))}</span><small>${x.sets} × ${x.reps}</small></li>`).join("") : "";
+  const others = day ? split.days.filter((d) => d.key !== day.key) : [];
+  $("todayOther").hidden = !others.length;
+  $("todayOtherDays").innerHTML = others.map((d) => `<button class="og-chip" type="button" data-day="${esc(d.key)}">${esc(d.name)}</button>`).join("");
+  $("homeEmptyWorkout").hidden = !day;
   $("homeSensorText").textContent = ctx.connecting ? "Connecting…"
     : ctx.connected ? `${ctx.sensorName} connected${ctx.batteryText ? ` · battery ${ctx.batteryText}` : ""}` : "Not connected. Shake it to wake it up.";
   $("homeConnectButton").textContent = ctx.connected ? "Disconnect" : "Connect";

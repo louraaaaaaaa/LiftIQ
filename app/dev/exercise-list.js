@@ -35,7 +35,7 @@ export class ExerciseBrowser {
    */
   constructor(root, { mode = "browse", chip = "all", onOpen = () => {}, onAdd = () => {}, onCreate = () => {}, onCount = () => {} } = {}) {
     Object.assign(this, { root, mode, onOpen, onAdd, onCreate, onCount });
-    this.state = { query: "", chip, bodyPart: "", category: "", equipment: "" };
+    this.state = { query: "", chip, bodyPart: "", category: "", equipment: "", targets: [], muscle: "" };
     this.library = [];
     this.lastBy = {};
     this.photos = new Map();
@@ -47,6 +47,7 @@ export class ExerciseBrowser {
         <input type="search" autocomplete="off" maxlength="60" aria-label="Search exercises, muscles or equipment" placeholder="Search…">
         <span class="og-search-count" aria-hidden="true"></span>
         <button class="og-search-clear" type="button" aria-label="Clear search" hidden>×</button></label>
+      <div class="og-chips" data-k="muscle" role="group" aria-label="Muscle" hidden></div>
       <div class="og-chips" data-k="chip" role="group" aria-label="Which exercises"></div>
       <div class="og-chips og-scroll" data-k="bodyPart" role="group" aria-label="Body part"></div>
       <div class="og-chips og-scroll" data-k="category" role="group" aria-label="Type"></div>
@@ -69,6 +70,7 @@ export class ExerciseBrowser {
       const chip = ev.target.closest("[data-v]");
       if (chip && root.contains(chip)) {
         const k = chip.parentElement.dataset.k;
+        if (k === "muscle") { this.state.targets = []; this.state.muscle = ""; this.refresh(); return; }
         this.state[k] = chip.dataset.v;
         this.refresh();
         return;
@@ -98,9 +100,9 @@ export class ExerciseBrowser {
     this.refresh();
   }
 
-  /** Reset search and filters (the picker opens fresh each time). */
-  reset({ chip } = {}) {
-    this.state = { query: "", chip: chip ?? this.state.chip, bodyPart: "", category: "", equipment: "" };
+  /** Reset search and filters (the picker opens fresh each time). targets/muscle: a split slot's muscle group (removable). */
+  reset({ chip, targets = [], muscle = "" } = {}) {
+    this.state = { query: "", chip: chip ?? this.state.chip, bodyPart: "", category: "", equipment: "", targets: [...targets], muscle };
     this.input.value = "";
     this.refresh();
   }
@@ -113,6 +115,9 @@ export class ExerciseBrowser {
       const el = this.root.querySelector(`[data-k="${k}"]`);
       el.innerHTML = items.map(([v, label]) => `<button class="og-chip" type="button" data-v="${esc(v)}" aria-pressed="${this.state[k] === v}">${esc(label)}</button>`).join("");
     };
+    const m = this.root.querySelector('[data-k="muscle"]');
+    m.hidden = !this.state.targets.length;
+    m.innerHTML = this.state.targets.length ? `<button class="og-chip" type="button" data-v="" aria-pressed="true" aria-label="Only ${esc(this.state.muscle)} exercises. Tap to show all">${esc(this.state.muscle)} ×</button>` : "";
     row("chip", [["sensor", "Sensor-ready"], ["all", "All"]]);
     row("bodyPart", [["", "All"], ...f.bodyParts.map((v) => [v, titleCase(v)])]);
     row("category", [["", "Any type"], ...f.categories.map((v) => [v, cap(v)])]);
@@ -123,9 +128,9 @@ export class ExerciseBrowser {
     this.#chips();
     const s = this.state;
     const chip = s.chip === "sensor" ? "sensor" : "all";
-    this.list = filterExercises(this.library, { chip, bodyPart: s.bodyPart, category: s.category, equipment: s.equipment, query: s.query, lastBy: this.lastBy });
+    this.list = filterExercises(this.library, { chip, bodyPart: s.bodyPart, category: s.category, equipment: s.equipment, targets: s.targets, query: s.query, lastBy: this.lastBy });
     this.input.placeholder = `Search ${this.library.length.toLocaleString("en")} exercises…`;
-    const filtering = Boolean(s.query.trim() || s.bodyPart || s.category || s.equipment || chip !== "all");
+    const filtering = Boolean(s.query.trim() || s.bodyPart || s.category || s.equipment || s.targets.length || chip !== "all");
     this.count.textContent = filtering ? String(this.list.length) : "";
     this.clear.hidden = !s.query;
     const name = s.query.trim().replace(/\s+/g, " ").slice(0, 60);

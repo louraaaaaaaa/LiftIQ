@@ -29,8 +29,17 @@ import { WakeLockManager } from "./wakelock.js";
 import { Views, collectElements } from "./ui.js";
 import { StationMachine, STATION } from "./station.js";
 import { StationView, stationCardText } from "./station-view.js";
+import { SplitStore, SPLITS, MUSCLES, suggestDay, dayLayout, scheduleText, replaceSlotExercise, removeSlot, addSlot, stepSlotSets, moveSlot } from "./splits.js";
+import { thumbHtml } from "./exercise-list.js";
 
 const SENSOR_SETTINGS_KEY = "liftiq-sensor-settings";
+const jsonStore = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+  remove: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+const splits = new SplitStore(jsonStore);
+let splitHistory = []; // [{ splitId, dayKey, startedAt }] from saved workouts
 const TRAIN_SETTINGS_KEY = "liftiq-train-settings";
 
 const elements = collectElements();
@@ -40,6 +49,7 @@ const tracker = new PacketTracker();
 const restAlert = new RestAlert();
 const historyView = new HistoryView();
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 let storage = null;
 let workout = null;
@@ -161,7 +171,7 @@ function renderTrain() {
   board.renderLive(snap, c);
   board.renderReview(snap);
   board.renderRest(snap);
-  renderHome({ snap, ctx: c, recent: recentCache });
+  renderHome({ snap, ctx: c, recent: recentCache, plan: homePlan() });
   document.body.dataset.phase = snap.phase;
 }
 
@@ -334,6 +344,7 @@ async function refreshHistory() {
     const [workouts, sets] = [await workoutStorage.getWorkouts(), await workoutStorage.getSets()];
     const running = workout?.workout?.id;
     recentCache = recentWorkouts(workouts.filter((w) => w.id !== running), sets);
+    splitHistory = workouts.filter((w) => w.split).map((w) => ({ splitId: w.split.id, dayKey: w.split.dayKey, startedAt: w.startedAt }));
     historyView.render(workouts, sets, {
       onDownload: downloadSet,
       onDelete: deleteSet,
@@ -399,7 +410,11 @@ function showPage(name) {
 const sheets = {
   picker: [$("pickerSheet"), $("pickerBackdrop")],
   exercise: [$("exerciseSheet"), $("exerciseBackdrop")],
+  split: [$("splitSheet"), $("splitBackdrop")],
+  splitEdit: [$("splitEditSheet"), $("splitEditBackdrop")],
 };
+const SHEET_ORDER = ["exercise", "picker", "split", "splitEdit"]; // topmost first (DOM order, last on top)
+let ignorePops = 0; // history.back() calls made by closeSheet itself
 function openSheet(name) {
   const [sheet, backdrop] = sheets[name];
   sheet.hidden = false;
@@ -413,21 +428,25 @@ function closeSheet(name, { fromPop = false } = {}) {
   sheet.hidden = true;
   backdrop.hidden = true;
   document.body.classList.toggle("sheet-open", Object.values(sheets).some(([s]) => !s.hidden));
-  if (!fromPop && history.state?.liftiq === "sheet") history.back();
+  if (name === "picker") pickerSlot = null;
+  if (!fromPop && history.state?.liftiq === "sheet") { ignorePops++; history.back(); }
 }
 for (const name of Object.keys(sheets)) sheets[name][1].addEventListener("click", () => closeSheet(name));
 $("pickerClose").addEventListener("click", () => closeSheet("picker"));
+$("splitClose").addEventListener("click", () => closeSheet("split"));
+$("splitEditClose").addEventListener("click", () => closeSheet("splitEdit"));
 $("exSheetClose").addEventListener("click", () => closeSheet("exercise"));
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  if (!sheets.exercise[0].hidden) closeSheet("exercise");
-  else if (!sheets.picker[0].hidden) closeSheet("picker");
+  const top = SHEET_ORDER.find((n) => !sheets[n][0].hidden);
+  if (top) closeSheet(top);
 });
 
 // Back: closes a sheet; during a set or the review it asks first (the set is never lost by accident).
 history.replaceState({ liftiq: "base" }, "");
 window.addEventListener("popstate", () => {
-  for (const name of ["exercise", "picker"]) {
+  if (ignorePops > 0) { ignorePops--; return; }
+  for (const name of SHEET_ORDER) {
     if (!sheets[name][0].hidden) { closeSheet(name, { fromPop: true }); return; }
   }
   if (stationUi.setup) { closeStationSetup(); return; }
@@ -447,6 +466,8 @@ async function startOrContinue() {
 }
 
 function openPicker() {
+  pickerSlot = null;
+  $("pickerTitle").textContent = "Add exercise";
   picker.reset({ chip: "sensor" });
   openSheet("picker");
   setTimeout(() => picker.focus(), 50);
@@ -471,7 +492,9 @@ async function createCustom(name) {
     try { await workoutStorage.saveExercise(e); } catch (error) { views.showError(`Your machine was not saved: ${error.message}`); }
   }
   await refreshLibrary();
-  await addToWorkout(library.find((x) => x.id === e.id) || e);
+  const chosen = library.find((x) => x.id === e.id) || e;
+  if (pickerSlot) pickFromSplit(chosen);
+  else await addToWorkout(chosen);
 }
 
 function confirmOnBoard(text, onYes) {
@@ -533,7 +556,7 @@ const exBrowser = new ExerciseBrowser($("exBrowser"), {
 });
 const picker = new ExerciseBrowser($("pickerBrowser"), {
   mode: "pick", chip: "sensor",
-  onAdd: (e) => void addToWorkout(e),
+  onAdd: (e) => (pickerSlot ? pickFromSplit(e) : void addToWorkout(e)),
   onCreate: (name) => void createCustom(name),
 });
 
@@ -610,11 +633,7 @@ $("removePhotoButton").addEventListener("click", async () => {
 // ---- station sessions: record a whole machine visit (all sets, alone or taking turns) --------------------------------
 const station = new StationMachine({
   ble,
-  store: {
-    get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } },
-    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
-    remove: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
-  },
+  store: jsonStore,
   onSave: async (cfg, mine) => {
     if (!mine.length) return;
     if (!workout.workout) await workout.startWorkout();
@@ -739,6 +758,146 @@ $("srSave").addEventListener("click", async () => { if (await station.save()) sh
 $("srCsv").addEventListener("click", () => downloadText(station.csv(), `liftiq-machine-${new Date(station.cfg.startedAtMs).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.csv`));
 $("srDiscard").addEventListener("click", () => inlineConfirm($("srDiscard"), "Discard this recording? Nothing is saved.", () => station.discard()));
 
+
+// ---- workout splits: ready-made weekly plans whose days start a workout with their exercises ------------------------
+let pickerSlot = null; // { mode: "swap", i } or { mode: "add" } while the picker chooses for the split editor
+const splitEdit = { day: null };
+
+function homePlan() {
+  const split = splits.active;
+  if (!split) return null;
+  const now = workout?.workout;
+  const history = splitHistory.filter((h) => h.splitId === split.id);
+  if (now?.split?.id === split.id) history.push({ dayKey: now.split.dayKey, startedAt: now.startedAt });
+  return { split, suggestion: suggestDay(split, new Date(), history) };
+}
+
+/** The exercise of a slot from the library, or a small stand-in when the catalogue is not loaded. */
+function slotExercise(x) {
+  return library.find((e) => e.id === x.exerciseId)
+    || { id: x.exerciseId, name: x.name, machine: "", muscles: [MUSCLES[x.muscle]?.label ?? ""], cue: "", pictogram: "custom", opengymId: null, image: null, custom: false };
+}
+
+async function startSplitDay(dayKey) {
+  const split = splits.active;
+  const day = split?.days.find((d) => d.key === dayKey);
+  if (!day || workout.workout) return;
+  restAlert.prime();
+  await workout.startSplitDay({ id: split.id, dayKey: day.key, name: day.name },
+    day.slots.map((x) => ({ exercise: leanExercise(slotExercise(x)), sets: x.sets, reps: x.reps })));
+  showPage("workout");
+}
+
+function openSplitChooser() {
+  const cur = splits.activeId;
+  const item = (sp) => {
+    const r = splits.resolve(sp.id);
+    return `<li><button class="split-option" type="button" data-split="${sp.id}" aria-pressed="${sp.id === cur}">
+      <span class="split-option-head"><b>${esc(sp.short)}</b>${sp.id === cur ? '<span class="og-tag">Current</span>' : ""}</span>
+      <small>${esc(sp.blurb)}</small>
+      <span class="split-option-days">${r.days.map((d) => `<span><b>${esc(d.name)}</b> ${esc(dayLayout(d))}</span>`).join("")}</span>
+      <small class="split-option-week">${esc(scheduleText(sp))}</small></button></li>`;
+  };
+  $("splitList").innerHTML = SPLITS.map(item).join("")
+    + `<li><button class="split-option" type="button" data-split="" aria-pressed="${!cur}"><span class="split-option-head"><b>No split</b></span><small>Pick the exercises yourself each time.</small></button></li>`;
+  openSheet("split");
+}
+$("splitList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-split]");
+  if (!b) return;
+  splits.choose(b.dataset.split || null);
+  closeSheet("split");
+  if (!$("splitEditSheet").hidden) {
+    if (splits.active) { splitEdit.day = null; openSplitEditor(); } else closeSheet("splitEdit");
+  }
+  renderTrain();
+});
+
+function openSplitEditor() {
+  const split = splits.active;
+  if (!split) { openSplitChooser(); return; }
+  if (!split.days.some((d) => d.key === splitEdit.day)) splitEdit.day = homePlan()?.suggestion?.dayKey ?? split.days[0].key;
+  renderSplitEditor();
+  if ($("splitEditSheet").hidden) openSheet("splitEdit");
+}
+
+function renderSplitEditor() {
+  const split = splits.active;
+  if (!split) return;
+  const day = split.days.find((d) => d.key === splitEdit.day) || split.days[0];
+  $("splitEditTitle").textContent = split.short;
+  $("splitEditDays").style.gridTemplateColumns = `repeat(${split.days.length}, 1fr)`;
+  $("splitEditDays").innerHTML = split.days.map((d) => `<button type="button" data-day="${d.key}" aria-pressed="${d.key === day.key}">${esc(d.name)}</button>`).join("");
+  $("splitEditLayout").textContent = `${dayLayout(day)}. Tap an exercise to swap it for another of the same muscle.`;
+  const n = day.slots.length;
+  $("splitEditSlots").innerHTML = day.slots.map((x, i) => {
+    const e = slotExercise(x);
+    return `<li data-i="${i}">
+      <button class="split-slot-main" type="button" data-act="swap" aria-label="Swap ${esc(x.name)}">${thumbHtml(e, { photo: photos?.map.get(e.id), media: media() })}
+        <span><small>${esc(MUSCLES[x.muscle]?.label ?? "Other")}</small><b>${esc(titleCaseName(x.name))}</b></span></button>
+      <div class="split-slot-tools">
+        <div class="split-sets"><button type="button" data-act="sets-" aria-label="One set fewer">−</button><span>${x.sets} × ${x.reps}</span><button type="button" data-act="sets+" aria-label="One set more">+</button></div>
+        <button class="og-round og-round-small" type="button" data-act="up" aria-label="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button class="og-round og-round-small" type="button" data-act="down" aria-label="Move down" ${i === n - 1 ? "disabled" : ""}>↓</button>
+        <button class="og-round og-round-small og-danger" type="button" data-act="remove" aria-label="Remove ${esc(x.name)}">×</button>
+      </div></li>`;
+  }).join("") || '<li class="empty-history">No exercises on this day. Add some.</li>';
+  $("splitEditReset").hidden = !day.edited;
+}
+const titleCaseName = (t) => String(t).replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+function editDaySlots(fn) {
+  const split = splits.active;
+  const day = split?.days.find((d) => d.key === splitEdit.day);
+  if (!day) return;
+  splits.setDay(split.id, day.key, fn(day.slots));
+  renderSplitEditor();
+  renderTrain();
+}
+
+$("splitEditDays").addEventListener("click", (e) => { const b = e.target.closest("[data-day]"); if (b) { splitEdit.day = b.dataset.day; renderSplitEditor(); } });
+$("splitEditSlots").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  const li = e.target.closest("[data-i]");
+  if (!b || !li) return;
+  const i = Number(li.dataset.i);
+  const act = b.dataset.act;
+  if (act === "swap") {
+    const x = splits.active.days.find((d) => d.key === splitEdit.day).slots[i];
+    const m = MUSCLES[x.muscle];
+    pickerSlot = { mode: "swap", i };
+    $("pickerTitle").textContent = `Swap ${m?.label.toLowerCase() ?? ""} exercise`.replace("  ", " ");
+    picker.reset({ chip: "all", targets: m?.targets ?? [], muscle: m?.label ?? "" });
+    openSheet("picker");
+    return;
+  }
+  if (act === "sets-") editDaySlots((s) => stepSlotSets(s, i, -1));
+  if (act === "sets+") editDaySlots((s) => stepSlotSets(s, i, 1));
+  if (act === "up") editDaySlots((s) => moveSlot(s, i, -1));
+  if (act === "down") editDaySlots((s) => moveSlot(s, i, 1));
+  if (act === "remove") inlineConfirm(b, "Remove this exercise from the day?", () => editDaySlots((s) => removeSlot(s, i)));
+});
+$("splitEditAdd").addEventListener("click", () => {
+  const day = splits.active?.days.find((d) => d.key === splitEdit.day);
+  pickerSlot = { mode: "add" };
+  $("pickerTitle").textContent = `Add to ${day?.name ?? ""} day`;
+  picker.reset({ chip: "all" });
+  openSheet("picker");
+});
+$("splitEditReset").addEventListener("click", () => {
+  const split = splits.active;
+  inlineConfirm($("splitEditReset"), "Use the default exercises for this day again?", () => { splits.resetDay(split.id, splitEdit.day); renderSplitEditor(); renderTrain(); });
+});
+$("splitEditChange").addEventListener("click", () => openSplitChooser());
+
+function pickFromSplit(e) {
+  const slot = pickerSlot;
+  if (!slot) return;
+  const lean = { ...e, ds: e.ds };
+  editDaySlots((s) => (slot.mode === "swap" ? replaceSlotExercise(s, slot.i, lean) : addSlot(s, lean)));
+  closeSheet("picker");
+}
+
 // ---- UI events --------------------------------------------------------------
 elements.connectButton.addEventListener("click", toggleConnection);
 $("homeConnectButton").addEventListener("click", toggleConnection);
@@ -777,7 +936,14 @@ elements.workoutTab.addEventListener("click", () => void startOrContinue());
 elements.exercisesTab.addEventListener("click", () => showPage("exercises"));
 elements.historyTab.addEventListener("click", () => showPage("history"));
 elements.sensorTab.addEventListener("click", () => showPage("sensor"));
-$("homeStartButton").addEventListener("click", () => void startOrContinue());
+$("homeStartButton").addEventListener("click", () => {
+  const day = $("homeStartButton").dataset.day;
+  if (!workout.workout && day) void startSplitDay(day);
+  else void startOrContinue();
+});
+$("todayOtherDays").addEventListener("click", (e) => { const b = e.target.closest("[data-day]"); if (b) void startSplitDay(b.dataset.day); });
+$("homeEmptyWorkout").addEventListener("click", () => void startOrContinue());
+$("homeSplitLink").addEventListener("click", () => (splits.active ? openSplitEditor() : openSplitChooser()));
 $("homeHistoryLink").addEventListener("click", () => showPage("history"));
 elements.sensorSettingsForm.addEventListener("submit", (event) => void saveSensorSettings(event));
 elements.connPanelButton.addEventListener("click", () => ble.disconnect());

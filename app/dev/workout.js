@@ -748,22 +748,26 @@ export class WorkoutMachine {
     if (this.block?.id === block.id) this.block = block;
   }
 
-  /** Start an empty workout (no-op when one is running). */
-  async startWorkout() {
+  /** Start an empty workout (no-op when one is running). split: { id, dayKey, name } when it is a day of a split (splits.js). */
+  async startWorkout({ split = null } = {}) {
     if (this.workout) return false;
     this.workout = { id: this.uuid(), startedAt: new Date(this.clock.now()).toISOString(), endedAt: null, blocks: [] };
+    if (split?.id && split?.dayKey) this.workout.split = { id: String(split.id), dayKey: String(split.dayKey), name: String(split.name ?? split.dayKey) };
     this.phase = PHASES.HOME;
     this._emit();
     return true;
   }
 
-  /** Add an exercise card with planned rows, prefilled from the last set of that exercise. Returns the block id. */
-  async addBlock(exercise, { sets = DEFAULT_PLAN_SETS } = {}) {
+  /**
+   * Add an exercise card with planned rows, prefilled from the last set of that exercise (weight and reps); `reps` is the
+   * target when there is no history (a split slot). Returns the block id.
+   */
+  async addBlock(exercise, { sets = DEFAULT_PLAN_SETS, reps: targetReps = DEFAULT_PLAN_REPS, persist = true } = {}) {
     if (!exercise?.id || !this._onBoard()) return null;
     if (!this.workout) await this.startWorkout();
     const last = (await this.lastByExercise())[exercise.id];
     const kg = last?.weightKg ?? null;
-    const reps = last?.repsConfirmed > 0 ? last.repsConfirmed : DEFAULT_PLAN_REPS;
+    const reps = last?.repsConfirmed > 0 ? last.repsConfirmed : Math.max(1, Math.round(targetReps) || DEFAULT_PLAN_REPS);
     const n = Math.max(1, Math.min(MAX_PLAN_ROWS, Math.round(sets)));
     const block = {
       id: this.uuid(), exerciseId: exercise.id, exerciseName: exercise.name, exercise,
@@ -771,9 +775,18 @@ export class WorkoutMachine {
       plan: Array.from({ length: n }, () => ({ kg, reps, setId: null })),
     };
     this.workout = { ...this.workout, blocks: [...this.workout.blocks, block] };
+    if (persist) { await this._persist(); this._emit(); }
+    return block.id;
+  }
+
+  /** Start a workout from a split day: one card per slot (exercise, sets, target reps). entries: [{ exercise, sets, reps }]. */
+  async startSplitDay(split, entries) {
+    if (this.workout || !this._onBoard()) return false;
+    await this.startWorkout({ split });
+    for (const x of entries) await this.addBlock(x.exercise, { sets: x.sets, reps: x.reps, persist: false });
     await this._persist();
     this._emit();
-    return block.id;
+    return true;
   }
 
   /** Remove an exercise card. Its saved sets are deleted too (the caller confirms that first). */
